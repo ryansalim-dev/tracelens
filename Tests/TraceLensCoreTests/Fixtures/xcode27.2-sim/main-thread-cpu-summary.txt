@@ -1,0 +1,2 @@
+ID         Category  Avg CPU Usage  Min CPU Usage  Max CPU Usage  Std Dev CPU Usage
+1406412:0  * All *           11.7%           0.0%         100.0%              29.0%

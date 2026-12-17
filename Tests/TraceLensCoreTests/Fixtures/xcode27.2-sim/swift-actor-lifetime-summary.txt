@@ -1,0 +1,4 @@
+ID   Swift Actor Class / Swift Actor               Count  Avg Duration  Max Duration  Min Duration
+0:0  * All *                                           1     435.57 ms     435.57 ms     435.57 ms
+0:1  └─ HitchyCart.InventoryLedger                     1     435.57 ms     435.57 ms     435.57 ms
+0:2     └─ <SwiftActorClass # 3383> (0x105927780)      1     435.57 ms     435.57 ms     435.57 ms

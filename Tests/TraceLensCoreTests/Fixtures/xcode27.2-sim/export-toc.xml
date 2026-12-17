@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+
+<trace-toc>
+    <run number="1" name="Checkout Flow">
+        <info>
+            <target>
+                <device platform="iOS Simulator" model="Simulated iPhone 17 Pro" memory-size="34359738368" name="TraceLens-Fixtures-tmp" os-version="27.2 (24B8117)" uuid="4703F826-0DEE-4785-AC8B-BE407588DAE0"/>
+                <host-device platform="macOS" model="MacBook Pro" name="Ryan’s MacBook Pro" os-version="27.2.1 (26B131)" uuid="84775664-24E1-5D48-B141-1EB379515CC6"/>
+                <process type="launched" return-exit-status="0" name="HitchyCart" pid="26798" termination-reason="exit(0)"/>
+            </target>
+            <summary>
+                <start-date>2026-12-17T15:43:18.588+07:00</start-date>
+                <end-date>2026-12-17T15:43:44.504+07:00</end-date>
+                <duration>25.915448</duration>
+                <end-reason>Time limit reached</end-reason>
+                <instruments-version>27.2 (27B52)</instruments-version>
+                <template-name>Time Profiler</template-name>
+                <recording-mode>Deferred</recording-mode>
+                <time-limit>25 seconds</time-limit>
+                <intruments-recording-settings>
+                    <instrument name="Hangs">
+                        <options>
+                            <option key="Reporting Threshold" value="Include Microhangs (&gt;250ms)"/>
+                        </options>
+                    </instrument>
+                </intruments-recording-settings>
+            </summary>
+        </info>
+        <processes>
+            <process name="kernel" pid="0" path="/System/Library/Kernels/kernel.release.t6000"/>
+            <process name="HitchyCart" pid="26798" path="/Users/ryansalim/Library/Developer/CoreSimulator/Devices/4703F826-0DEE-4785-AC8B-BE407588DAE0/data/Containers/Bundle/Application/839CC1CB-C010-4781-A646-BC8F522B3A8C/HitchyCart.app"/>
+        </processes>
+        <tracks/>
+    </run>
+</trace-toc>

@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+.build-samples/
+.fixtures-raw/
+.swiftpm/
+DerivedData/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+App/TraceLens.xcodeproj/
+Samples/HitchyCart/HitchyCart.xcodeproj/
