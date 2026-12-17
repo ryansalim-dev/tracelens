@@ -1,0 +1,285 @@
+import AppKit
+import Foundation
+import Observation
+import TraceLensCore
+import UniformTypeIdentifiers
+
+enum WorkspaceSection: String, CaseIterable, Identifiable, Hashable {
+    case findings, callTree, hangs, swiftUI, concurrency, compare
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .findings: "Findings"
+        case .callTree: "Call Tree"
+        case .hangs: "Hangs & Hitches"
+        case .swiftUI: "SwiftUI"
+        case .concurrency: "Concurrency"
+        case .compare: "Compare / Diff"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .findings: "exclamationmark.triangle"
+        case .callTree: "list.bullet.indent"
+        case .hangs: "hourglass"
+        case .swiftUI: "swift"
+        case .concurrency: "arrow.triangle.branch"
+        case .compare: "arrow.left.arrow.right"
+        }
+    }
+
+    /// Sections that arrive in later milestones.
+    var isAvailable: Bool {
+        switch self {
+        case .findings, .callTree, .hangs: true
+        case .swiftUI, .concurrency, .compare: false
+        }
+    }
+}
+
+/// App state: the result history, the open analysis, and the actions on it.
+@Observable
+@MainActor
+final class WorkspaceModel {
+    var results: [TraceResultRecord] = []
+    var selectedResultID: String?
+    var trace: AnalyzedTrace?
+    var openRecord: TraceResultRecord?
+    var section: WorkspaceSection = .findings
+
+    var isAnalyzing = false
+    var progressMessage = ""
+    var errorMessage: String?
+    var toast: String?
+
+    var settings: TraceLensSettings
+
+    /// Scope-bar edits, applied with `applyScope()`.
+    var scopeRun = 1
+    var scopeProcess: String?
+    var scopeStartSeconds = ""
+    var scopeEndSeconds = ""
+
+    /// A hang or call-tree selection other views can react to.
+    var selectedHangID: String?
+
+    let paths: StorePaths
+    private var store: SharedResultStore?
+    private var orchestrator: TraceAnalysisOrchestrator?
+
+    init(paths: StorePaths = .default) {
+        self.paths = paths
+        self.settings = TraceLensSettings.load(from: paths)
+        do {
+            let store = try SharedResultStore(paths: paths)
+            self.store = store
+            self.orchestrator = TraceAnalysisOrchestrator(store: store, settings: settings.analysis)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - History
+
+    func refreshResults() async {
+        guard let store else { return }
+        results = (try? await store.list(limit: 200)) ?? []
+    }
+
+    func open(resultID: String) async {
+        guard let store, resultID != openRecord?.resultID else { return }
+        selectedResultID = resultID
+        do {
+            guard let digest = try await store.digest(resultID) else {
+                errorMessage = "The stored analysis for \(resultID) is missing."
+                return
+            }
+            show(digest, record: try await store.record(resultID))
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func delete(resultID: String) async {
+        try? await store?.delete(resultID)
+        if openRecord?.resultID == resultID {
+            trace = nil
+            openRecord = nil
+            selectedResultID = nil
+        }
+        await refreshResults()
+    }
+
+    func rename(resultID: String, to label: String) async {
+        try? await store?.rename(resultID, label: label)
+        if openRecord?.resultID == resultID { trace?.label = label }
+        await refreshResults()
+    }
+
+    private func show(_ digest: AnalyzedTrace, record: TraceResultRecord?) {
+        trace = digest
+        openRecord = record
+        selectedResultID = record?.resultID
+        selectedHangID = nil
+        scopeRun = digest.scope.runNumber
+        scopeProcess = digest.scope.processTitle
+        scopeStartSeconds = digest.scope.timeStartNs.map { Self.seconds($0) } ?? ""
+        scopeEndSeconds = digest.scope.timeEndNs.map { Self.seconds($0) } ?? ""
+    }
+
+    // MARK: - Import & analysis
+
+    func importTrace(_ url: URL, label: String? = nil) async {
+        await analyze(AnalysisRequest(traceURL: url, label: label, source: .imported))
+    }
+
+    func applyScope() async {
+        guard let trace else { return }
+        var scope = TraceScope(runNumber: scopeRun, processTitle: scopeProcess)
+        scope.timeStartNs = Self.nanoseconds(scopeStartSeconds)
+        scope.timeEndNs = Self.nanoseconds(scopeEndSeconds)
+        let label = scope.hasTimeWindow ? "\(baseLabel(trace.label)) [\(scopeStartSeconds.isEmpty ? "0" : scopeStartSeconds)–\(scopeEndSeconds.isEmpty ? "end" : scopeEndSeconds)s]" : baseLabel(trace.label)
+        await analyze(AnalysisRequest(traceURL: URL(fileURLWithPath: trace.tracePath), label: label, scope: scope,
+                                      source: openRecord?.source ?? .imported))
+    }
+
+    func resetScope() async {
+        scopeStartSeconds = ""
+        scopeEndSeconds = ""
+        await applyScope()
+    }
+
+    /// Narrows the scope to one hang (with a little context either side) and re-analyzes.
+    func scope(toHang hang: HangIncident) async {
+        let padding: UInt64 = 50_000_000
+        scopeStartSeconds = Self.seconds(hang.startNs > padding ? hang.startNs - padding : 0)
+        scopeEndSeconds = Self.seconds(hang.endNs + padding)
+        await applyScope()
+    }
+
+    func attachDSYM(_ dsym: URL) async {
+        guard let trace else { return }
+        await analyze(AnalysisRequest(traceURL: URL(fileURLWithPath: trace.tracePath), label: baseLabel(trace.label),
+                                      scope: trace.scope, source: openRecord?.source ?? .imported, dsym: dsym, force: true))
+    }
+
+    func attachRepo(_ root: URL) {
+        guard let process = trace?.scope.processTitle.map({ ProcessTrack(title: $0).name }) else { return }
+        settings.repoRoots[process] = root.path
+        saveSettings()
+        showToast("Linked \(process) to \(root.lastPathComponent)")
+    }
+
+    func reanalyze() async {
+        guard let trace else { return }
+        await analyze(AnalysisRequest(traceURL: URL(fileURLWithPath: trace.tracePath), label: trace.label,
+                                      scope: trace.scope, source: openRecord?.source ?? .imported, force: true))
+    }
+
+    private func analyze(_ request: AnalysisRequest) async {
+        guard let orchestrator else { return }
+        isAnalyzing = true
+        progressMessage = "Analyzing \(request.traceURL.lastPathComponent)…"
+        errorMessage = nil
+        defer { isAnalyzing = false }
+        await orchestrator.update(settings: settings.analysis)
+        do {
+            let result = try await orchestrator.analyzeAndStore(request) { progress in
+                Task { @MainActor [weak self] in self?.progressMessage = progress.step }
+            }
+            show(result.trace, record: result.record)
+            await refreshResults()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Exports
+
+    var exportEngine: PromptAndExportEngine {
+        let process = trace?.scope.processTitle.map { ProcessTrack(title: $0).name }
+        return PromptAndExportEngine(options: settings.export, repoResolver: settings.repoResolver(forProcess: process))
+    }
+
+    var hasRepo: Bool {
+        guard let process = trace?.scope.processTitle.map({ ProcessTrack(title: $0).name }) else { return false }
+        return settings.repoRoots[process] != nil
+    }
+
+    func copyPrompt(for finding: RankedFinding) {
+        guard let trace else { return }
+        copy(exportEngine.prompt(for: finding, in: trace))
+        showToast("Agent prompt copied")
+    }
+
+    func copyAIBundle(detail: ExportOptions.Detail) {
+        guard let trace else { return }
+        var engine = exportEngine
+        engine.options.detail = detail
+        copy(engine.aiBundle(for: trace))
+        showToast("\(detail.rawValue.capitalized) AI report copied")
+    }
+
+    func saveExport(markdown: Bool) {
+        guard let trace else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = markdown ? "\(trace.label)-tracelens.md" : "trace-digest.json"
+        panel.allowedContentTypes = [markdown ? UTType(filenameExtension: "md") ?? .plainText : .json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            if markdown {
+                try exportEngine.aiBundle(for: trace).write(to: url, atomically: true, encoding: .utf8)
+            } else {
+                try exportEngine.digestJSON(for: trace).write(to: url)
+            }
+            showToast("Saved \(url.lastPathComponent)")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    func showToast(_ message: String) {
+        toast = message
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            if toast == message { toast = nil }
+        }
+    }
+
+    // MARK: - Settings
+
+    func saveSettings() {
+        try? settings.save(to: paths)
+    }
+
+    func setOverride(module: String, tier: FrameTier?) async {
+        settings.analysis.classification.moduleOverrides[module] = tier
+        saveSettings()
+        await reanalyze()
+    }
+
+    // MARK: - Helpers
+
+    private func baseLabel(_ label: String) -> String {
+        if let bracket = label.range(of: " [", options: .backwards), label.hasSuffix("s]") { return String(label[..<bracket.lowerBound]) }
+        return label
+    }
+
+    static func seconds(_ ns: UInt64) -> String {
+        Formatting.number(Double(ns) / 1e9, decimals: 3)
+    }
+
+    static func nanoseconds(_ text: String) -> UInt64? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard !trimmed.isEmpty, let value = Double(trimmed), value >= 0 else { return nil }
+        return UInt64(value * 1e9)
+    }
+}

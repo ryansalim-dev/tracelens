@@ -86,3 +86,28 @@ struct AnalysisTests {
         #expect(!rules.contains("MT-IMAGE-DECODE"))
     }
 }
+
+@Suite("Call tree transforms")
+struct CallTreeTransformTests {
+    @Test func appCodeOnlyKeepsTotalsAndDropsSystemFrames() async throws {
+        let trace = try await Fixtures.analyzed()
+        let tree = try #require(trace.callTree)
+        let app = await LargeStack.run { tree.appCodeOnly() }
+        #expect(abs(app.totalTimeMs - tree.totalTimeMs) < 0.001)
+        var selfSum = 0.0
+        var tiers = Set<FrameTier>()
+        app.walk { node, ancestors in
+            selfSum += node.selfTimeMs
+            if ancestors.count >= 2 { tiers.insert(node.tier) }
+        }
+        // All sampled time is still accounted for somewhere in the reduced tree.
+        let originalSelf = await LargeStack.run { () -> Double in
+            var sum = 0.0
+            tree.walk { node, _ in sum += node.selfTimeMs }
+            return sum
+        }
+        #expect(abs(selfSum - originalSelf) < 0.5)
+        #expect(tiers.isSubset(of: [.app, .thirdParty]))
+        #expect(app.nodeCount < tree.nodeCount / 3)
+    }
+}

@@ -1,0 +1,160 @@
+import SwiftUI
+import TraceLensCore
+import UniformTypeIdentifiers
+
+struct ContentView: View {
+    let model: WorkspaceModel
+    @State private var isDropTargeted = false
+
+    var body: some View {
+        NavigationSplitView {
+            SidebarView(model: model)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
+        } detail: {
+            DetailView(model: model)
+        }
+        .toolbar { WorkspaceToolbar(model: model) }
+        .navigationTitle(model.trace?.label ?? "TraceLens")
+        .navigationSubtitle(model.trace.map { subtitle(for: $0) } ?? "")
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            handleDrop(providers)
+        }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 16)
+                    .strokeBorder(.tint, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                    .padding(8)
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let toast = model.toast {
+                Text(toast)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .glassEffect(in: .capsule)
+                    .padding(.bottom, 20)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: model.toast)
+        .alert("TraceLens", isPresented: errorBinding) {
+            Button("OK") { model.errorMessage = nil }
+        } message: {
+            Text(model.errorMessage ?? "")
+        }
+    }
+
+    private var errorBinding: Binding<Bool> {
+        Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })
+    }
+
+    private func subtitle(for trace: AnalyzedTrace) -> String {
+        let process = trace.scope.processTitle.map { ProcessTrack(title: $0).name } ?? ""
+        return "\(process) · \(Formatting.number(trace.metrics.durationSeconds))s"
+    }
+
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first else { return false }
+        _ = provider.loadObject(ofClass: URL.self) { url, _ in
+            guard let url, url.pathExtension == "trace" else { return }
+            Task { @MainActor in await model.importTrace(url) }
+        }
+        return true
+    }
+}
+
+struct WorkspaceToolbar: ToolbarContent {
+    let model: WorkspaceModel
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button {
+                ImportPanel.present(model: model)
+            } label: {
+                Label("Import .trace", systemImage: "square.and.arrow.down")
+            }
+            .help("Import an Instruments .trace file (⌘O)")
+        }
+        ToolbarItem(placement: .principal) {
+            if model.isAnalyzing {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(model.progressMessage).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .frame(minWidth: 260)
+            }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            Menu {
+                ForEach(ExportOptions.Detail.allCases, id: \.self) { detail in
+                    Button("Copy \(detail.rawValue.capitalized) Report (~\(detail.tokenBudget / 1000)k tokens)") {
+                        model.copyAIBundle(detail: detail)
+                    }
+                }
+                Divider()
+                Button("Save Markdown Report…") { model.saveExport(markdown: true) }
+                Button("Save trace-digest.json…") { model.saveExport(markdown: false) }
+            } label: {
+                Label("Copy for AI", systemImage: "sparkles")
+            } primaryAction: {
+                model.copyAIBundle(detail: model.settings.export.detail)
+            }
+            .disabled(model.trace == nil)
+            .help("Copy a token-budgeted report for a coding agent")
+
+            SettingsLink {
+                Label("Settings", systemImage: "gearshape")
+            }
+        }
+    }
+}
+
+struct DetailView: View {
+    let model: WorkspaceModel
+
+    var body: some View {
+        if let trace = model.trace {
+            VStack(spacing: 0) {
+                ScopeBar(model: model, trace: trace)
+                Divider()
+                BannerStack(model: model, banners: trace.banners)
+                switch model.section {
+                case .findings: FindingsView(model: model, trace: trace)
+                case .callTree: CallTreeView(model: model, trace: trace)
+                case .hangs: HangsView(model: model, trace: trace)
+                case .swiftUI, .concurrency, .compare: ComingLaterView(section: model.section)
+                }
+            }
+        } else if model.isAnalyzing {
+            ProgressView(model.progressMessage)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            EmptyStateView(model: model)
+        }
+    }
+}
+
+struct EmptyStateView: View {
+    let model: WorkspaceModel
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Drop a .trace here", systemImage: "waveform.path.ecg.rectangle")
+        } description: {
+            Text("TraceLens analyzes Instruments traces locally: Time Profiler and Hangs today, with SwiftUI and Swift Concurrency next. Nothing leaves your Mac.")
+        } actions: {
+            Button("Import .trace…") { ImportPanel.present(model: model) }
+                .buttonStyle(.glassProminent)
+        }
+    }
+}
+
+struct ComingLaterView: View {
+    let section: WorkspaceSection
+
+    var body: some View {
+        ContentUnavailableView(section.title, systemImage: section.systemImage,
+                               description: Text("This view arrives in a later milestone."))
+    }
+}
