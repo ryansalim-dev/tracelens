@@ -144,5 +144,5 @@ struct RootCommand: ParsableCommand {
             Exit codes:
             \(CLIExitCode.allCases.map { "  \($0.rawValue)  \($0.meaning)" }.joined(separator: "\n"))
             """,
-        subcommands: [AnalyzeCommand.self, ListCommand.self, ShowCommand.self, TargetsCommand.self])
+        subcommands: [AnalyzeCommand.self, ListCommand.self, ShowCommand.self, TargetsCommand.self, PromptCommand.self, ExportCommand.self])
 }

@@ -175,7 +175,7 @@ final class WorkspaceModel {
     }
 
     func attachRepo(_ root: URL) {
-        guard let process = trace?.scope.processTitle.map({ ProcessTrack(title: $0).name }) else { return }
+        guard let process = trace?.processName else { return }
         settings.repoRoots[process] = root.path
         saveSettings()
         showToast("Linked \(process) to \(root.lastPathComponent)")
@@ -208,12 +208,12 @@ final class WorkspaceModel {
     // MARK: - Exports
 
     var exportEngine: PromptAndExportEngine {
-        let process = trace?.scope.processTitle.map { ProcessTrack(title: $0).name }
-        return PromptAndExportEngine(options: settings.export, repoResolver: settings.repoResolver(forProcess: process))
+        guard let trace else { return PromptAndExportEngine(options: settings.export) }
+        return settings.exportEngine(for: trace)
     }
 
     var hasRepo: Bool {
-        guard let process = trace?.scope.processTitle.map({ ProcessTrack(title: $0).name }) else { return false }
+        guard let process = trace?.processName else { return false }
         return settings.repoRoots[process] != nil
     }
 
