@@ -15,6 +15,8 @@ enum DebugSnapshots {
         case section(WorkspaceSection)
         /// Findings with one synthetic Caveat of every kind and the unsymbolicated popover open (#20).
         case caveats
+        /// Call Tree or Hangs with the same synthetic Caveats in the chip bar across the top.
+        case sectionCaveats(WorkspaceSection)
         /// Findings with the second-ranked Finding selected, so the timeline dims incidents it doesn't link.
         case findingSelected
         case emptyState
@@ -35,7 +37,7 @@ enum DebugSnapshots {
         case recordingLive
 
         /// Every shot, in capture order.
-        static let all: [Shot] = [.section(.findings), .findingSelected, .caveats, .section(.callTree), .section(.hangs), .history, .scopeChip, .scopePopover, .timelineDrag, .timelineScoped, .emptyState]
+        static let all: [Shot] = [.section(.findings), .findingSelected, .caveats, .section(.callTree), .sectionCaveats(.callTree), .section(.hangs), .sectionCaveats(.hangs), .history, .scopeChip, .scopePopover, .timelineDrag, .timelineScoped, .emptyState]
             + SettingsTab.allCases.map(Shot.settings) + [.recordPopover, .recordPopoverEmpty, .recordingLive]
 
         /// The PNG name stem; `--snapshot-only` matches it or its group (`settings` matches `settings-modules`).
@@ -43,6 +45,7 @@ enum DebugSnapshots {
             switch self {
             case .section(let section): section.rawValue
             case .caveats: "findings-caveats"
+            case .sectionCaveats(let section): "\(section.rawValue)-caveats"
             case .findingSelected: "findings-selected"
             case .emptyState: "empty"
             case .history: "history"
@@ -146,6 +149,18 @@ enum DebugSnapshots {
             model.openRecord = opened.record
             model.section = .findings
             presentedCaveat = "Unsymbolicated"
+            mainWindow.makeKeyAndOrderFront(nil)
+            return mainWindow
+        case .sectionCaveats(let section):
+            settingsWindow?.close()
+            model.trace = opened.trace.map { trace in
+                var trace = trace
+                trace.banners = syntheticCaveats
+                return trace
+            }
+            model.openRecord = opened.record
+            model.section = section
+            if section == .hangs { model.selectedHangID = model.trace?.hangs.first?.id }
             mainWindow.makeKeyAndOrderFront(nil)
             return mainWindow
         case .scopeChip:

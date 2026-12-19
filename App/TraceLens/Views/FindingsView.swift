@@ -31,7 +31,7 @@ struct FindingsOverviewBand: View {
     let trace: AnalyzedTrace
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.m + 2) {
+        VStack(alignment: .leading, spacing: Spacing.ml) {
             VerdictBlock(model: model, verdict: trace.verdict, caveats: CaveatChip.chips(for: trace.banners))
             HStack(alignment: .top, spacing: Spacing.m) {
                 ForEach(MetricTiles.tiles(for: trace)) { tile in
@@ -66,11 +66,11 @@ private struct VerdictBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            HStack(spacing: Spacing.s + 2) {
+            HStack(spacing: Spacing.sm) {
                 Circle().fill(verdict.level.color).frame(width: 10, height: 10)
                 Text(verdict.level.displayName)
                     .font(Typography.display)
-                    .foregroundStyle(verdict.level.color)
+                    .foregroundStyle(verdict.level.foreground)
                 CaveatChipRow(model: model, chips: caveats)
                     .padding(.leading, Spacing.s)
             }
@@ -107,7 +107,7 @@ private struct MetricTileView: View {
             Text(tile.detail).font(Typography.caption).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .cardSurface(padding: Spacing.m + 2)
+        .cardSurface(padding: Spacing.ml)
     }
 }
 
@@ -160,20 +160,18 @@ private struct FindingRowView: View {
     let row: FindingRow
 
     var body: some View {
-        HStack(spacing: Spacing.s + 2) {
+        HStack(spacing: Spacing.sm) {
             Text("\(row.rank)")
                 .font(Typography.headline.monospacedDigit())
                 .foregroundStyle(.tertiary)
                 .frame(width: 20, alignment: .trailing)
-            RoundedRectangle(cornerRadius: 2)
-                .fill(row.severity.color)
-                .frame(width: 4, height: 30)
-            VStack(alignment: .leading, spacing: Spacing.xxs) {
-                Text(row.title).font(Typography.body.weight(.medium)).lineLimit(1)
-                Text(row.subtitle).font(Typography.caption).foregroundStyle(.secondary).monospacedDigit()
+            SeverityBarRow(color: row.severity.color) {
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    Text(row.title).font(Typography.body.weight(.medium)).lineLimit(1)
+                    Text(row.subtitle).font(Typography.caption).foregroundStyle(.secondary).monospacedDigit()
+                }
             }
         }
-        .padding(.vertical, Spacing.xs)
         .help(row.title)
     }
 }
@@ -184,7 +182,7 @@ private struct FindingDetail: View {
     let finding: RankedFinding
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.m + 2) {
+        VStack(alignment: .leading, spacing: Spacing.ml) {
             HStack(spacing: Spacing.s) {
                 SeverityPill(severity: finding.severity)
                 Text(finding.pillar.displayName).font(Typography.caption).foregroundStyle(.secondary)
@@ -242,19 +240,6 @@ private struct DetailSection: View {
     }
 }
 
-struct SeverityPill: View {
-    let severity: IncidentSeverity
-
-    var body: some View {
-        Text(severity.displayName.uppercased())
-            .font(.system(size: 10, weight: .heavy))
-            .padding(.horizontal, Spacing.s - 2)
-            .padding(.vertical, Spacing.xxs)
-            .background(severity.color.opacity(0.18), in: .capsule)
-            .foregroundStyle(severity.color)
-    }
-}
-
 private struct NoFindingsView: View {
     var body: some View {
         VStack {
@@ -282,7 +267,7 @@ struct StackListView: View {
                 StackRowView(row: row)
             }
         }
-        .padding(10)
+        .padding(Spacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background.tertiary, in: .rect(cornerRadius: Radius.inset))
     }
@@ -328,17 +313,17 @@ private struct StackRowView: View {
                     .textSelection(.enabled)
                 if let location = frame.sourceLocation, location.line > 0 {
                     Text("\(location.fileName):\(location.line)")
-                        .font(.caption2.monospaced())
+                        .font(Typography.codeFootnote)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
                 Text(row.isLeaf ? "leaf \(Formatting.ms(max(frame.selfTimeMs, frame.totalTimeMs)))" : Formatting.ms(frame.totalTimeMs))
-                    .font(.caption2.monospaced())
+                    .font(Typography.codeFootnote)
                     .foregroundStyle(.secondary)
             }
         } else {
             Text("… \(row.collapsed) system frame\(row.collapsed == 1 ? "" : "s")")
-                .font(.caption2)
+                .font(Typography.footnote)
                 .foregroundStyle(.tertiary)
                 .padding(.leading, 34)
         }
@@ -350,10 +335,10 @@ struct TierBadge: View {
 
     var body: some View {
         Text(shortName)
-            .font(.system(size: 9, weight: .bold))
+            .font(Typography.badge)
             .frame(width: 28)
             .padding(.vertical, 1)
-            .background(tier.color.opacity(0.18), in: .rect(cornerRadius: Radius.badge))
+            .background(tier.color.pillFill, in: .rect(cornerRadius: Radius.badge))
             .foregroundStyle(tier.color)
     }
 

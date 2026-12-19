@@ -10,8 +10,14 @@ import TraceLensCore
 enum Spacing {
     static let xxs: CGFloat = 2
     static let xs: CGFloat = 4
+    /// Between `xs` and `s`: icon-to-label gaps in compact controls, pill insets.
+    static let xsm: CGFloat = 6
     static let s: CGFloat = 8
+    /// Between `s` and `m`: list-row gaps (rank, severity bar, text) and inline well padding.
+    static let sm: CGFloat = 10
     static let m: CGFloat = 12
+    /// Between `m` and `l`: the gap between blocks of a detail pane.
+    static let ml: CGFloat = 14
     static let l: CGFloat = 16
     static let xl: CGFloat = 24
     static let xxl: CGFloat = 32
@@ -19,6 +25,8 @@ enum Spacing {
 
 /// Corner radii, smallest to largest.
 enum Radius {
+    /// Thin bars and swatches: severity bars, legend marks.
+    static let bar: CGFloat = 2
     /// Tier badges and other tiny tags.
     static let badge: CGFloat = 4
     /// Inline wells: stacks, code snippets, form groups.
@@ -47,6 +55,24 @@ enum Typography {
     /// Symbols, rule ids, stacks.
     static let code = Font.callout.monospaced()
     static let codeCaption = Font.caption.monospaced()
+    /// The smallest text: axis ticks, source locations, stack timings.
+    static let footnote = Font.caption2
+    static let codeFootnote = Font.caption2.monospaced()
+    /// Severity pills ("CRITICAL").
+    static let pill = Font.system(size: 10, weight: .heavy)
+    /// Tier badges and the "Coming soon" tag.
+    static let badge = Font.system(size: 9, weight: .bold)
+
+    // Symbol sizes, smallest to largest.
+    /// A pulsing status dot.
+    static let indicatorIcon = Font.system(size: 8)
+    /// Icons in a checklist row.
+    static let rowIcon = Font.system(size: 15)
+    /// Icons inside a 32–36pt tile.
+    static let tileIcon = Font.system(size: 18)
+    static let largeTileIcon = Font.system(size: 20)
+    /// The icon on a large action card.
+    static let heroIcon = Font.system(size: 28, weight: .medium)
 }
 
 // MARK: - Severity scale
@@ -64,12 +90,33 @@ extension SeverityTone {
     }
 }
 
+extension SeverityTone {
+    /// For text and symbols: `color`, except Warning, whose yellow is too pale to read on light surfaces and
+    /// darkens to amber in light mode (fills such as bars and dots keep the yellow of the scale).
+    var foreground: Color {
+        self == .warning ? .warningForeground : color
+    }
+}
+
+extension Color {
+    /// Warning text and symbols: amber on light, the scale's yellow on dark.
+    static let warningForeground = Color(nsColor: NSColor(name: "warningForeground") { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor.systemYellow : NSColor(srgbRed: 0.68, green: 0.48, blue: 0, alpha: 1)
+    })
+
+    /// The tinted background of a pill, chip or badge in this colour.
+    var pillFill: Color { opacity(0.18) }
+}
+
 extension IncidentSeverity {
     var color: Color { tone.color }
+    var foreground: Color { tone.foreground }
 }
 
 extension HealthLevel {
     var color: Color { tone.color }
+    var foreground: Color { tone.foreground }
 }
 
 extension FrameTier {
@@ -122,7 +169,7 @@ extension View {
 struct ComingSoonBadge: View {
     var body: some View {
         Text("COMING SOON")
-            .font(.system(size: 9, weight: .bold))
+            .font(Typography.badge)
             .tracking(0.4)
             .padding(.horizontal, Spacing.xs + 1)
             .padding(.vertical, Spacing.xxs)

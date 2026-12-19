@@ -78,6 +78,13 @@ struct CallTreeView: View {
     @State private var selectedNode: CallTreeNode?
 
     var body: some View {
+        VStack(spacing: 0) {
+            CaveatChipBar(model: model, trace: trace)
+            split
+        }
+    }
+
+    private var split: some View {
         HSplitView {
             VStack(spacing: 0) {
                 HStack {
@@ -262,7 +269,7 @@ private struct DisclosureButton: View {
         Button(action: toggle) {
             Image(systemName: "chevron.right")
                 .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                .font(.caption2.weight(.semibold))
+                .font(Typography.footnote.weight(.semibold))
                 .frame(width: CallTreeColumns.disclosure)
         }
         .buttonStyle(.plain)

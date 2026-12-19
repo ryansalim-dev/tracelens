@@ -71,7 +71,7 @@ struct SettingsCard<Content: View>: View {
                 Group(subviews: content) { rows in
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         if index > 0 { Divider() }
-                        row.padding(.vertical, Spacing.s + Spacing.xxs)
+                        row.padding(.vertical, Spacing.sm)
                     }
                 }
             }

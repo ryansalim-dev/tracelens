@@ -17,6 +17,28 @@ struct CaveatChipRow: View {
     }
 }
 
+/// The trace's Caveat chips in a strip across the top of a view that has no Verdict (Call Tree, Hangs),
+/// so Caveats such as "Unsymbolicated" and its "Attach dSYM…" stay in reach there. Nothing when there are none.
+struct CaveatChipBar: View {
+    let model: WorkspaceModel
+    let trace: AnalyzedTrace
+
+    var body: some View {
+        let chips = CaveatChip.chips(for: trace.banners)
+        if !chips.isEmpty {
+            VStack(spacing: 0) {
+                HStack(spacing: Spacing.s) {
+                    CaveatChipRow(model: model, chips: chips)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, Spacing.m)
+                .padding(.vertical, Spacing.s)
+                Divider()
+            }
+        }
+    }
+}
+
 private struct CaveatChipButton: View {
     let model: WorkspaceModel
     let chip: CaveatChip
@@ -28,8 +50,8 @@ private struct CaveatChipButton: View {
                 .font(Typography.caption.weight(.medium))
                 .padding(.horizontal, Spacing.s)
                 .padding(.vertical, Spacing.xs)
-                .foregroundStyle(chip.tone.color)
-                .background(chip.tone.color.opacity(0.14), in: .capsule)
+                .foregroundStyle(chip.tone.foreground)
+                .background(chip.tone.color.pillFill, in: .capsule)
                 .overlay(Capsule().strokeBorder(chip.tone.color.opacity(0.35), lineWidth: 0.5))
                 .contentShape(.capsule)
         }
@@ -53,7 +75,7 @@ private struct CaveatPopover: View {
         VStack(alignment: .leading, spacing: Spacing.s) {
             Label("CAVEAT · \(chip.title.uppercased())", systemImage: chip.icon.systemImage)
                 .font(Typography.sectionLabel)
-                .foregroundStyle(chip.tone.color)
+                .foregroundStyle(chip.tone.foreground)
             Text(chip.message)
                 .font(Typography.callout)
                 .textSelection(.enabled)

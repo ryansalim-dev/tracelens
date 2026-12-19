@@ -18,7 +18,7 @@ struct ContentView: View {
             if isDropTargeted {
                 RoundedRectangle(cornerRadius: Radius.panel)
                     .strokeBorder(.tint, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
-                    .padding(8)
+                    .padding(Spacing.s)
                     .allowsHitTesting(false)
             }
         }

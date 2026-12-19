@@ -12,7 +12,7 @@ struct RecordButton: View {
             switch recorder.phase {
             case .idle:
                 Button { showsPopover = true } label: {
-                    HStack(spacing: Spacing.s - 2) {
+                    HStack(spacing: Spacing.xsm) {
                         Image(systemName: "record.circle.fill")
                             .symbolRenderingMode(.palette)
                             .foregroundStyle(.white, SeverityTone.critical.color)
@@ -20,7 +20,7 @@ struct RecordButton: View {
                         if let target = recorder.selectedTarget {
                             Text(target.summary).foregroundStyle(.secondary).lineLimit(1)
                         }
-                        Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.down").font(Typography.footnote.weight(.semibold)).foregroundStyle(.secondary)
                     }
                 }
                 .help("Record a new trace")
@@ -52,7 +52,7 @@ private struct ToolbarProgress: View {
     let text: String
 
     var body: some View {
-        HStack(spacing: Spacing.s - 2) {
+        HStack(spacing: Spacing.xsm) {
             ProgressView().controlSize(.small)
             Text(text).lineLimit(1)
         }
@@ -68,9 +68,9 @@ struct LiveRecordingButton: View {
 
     var body: some View {
         Button(action: stop) {
-            HStack(spacing: Spacing.s - 2) {
+            HStack(spacing: Spacing.xsm) {
                 Image(systemName: "circle.fill")
-                    .font(.system(size: 8))
+                    .font(Typography.indicatorIcon)
                     .symbolEffect(.pulse, options: .repeating)
                 TimelineView(.periodic(from: recording.startedAt, by: 1)) { context in
                     Text(RecordingClock.elapsed(from: recording.startedAt, to: context.date))
@@ -135,8 +135,7 @@ struct RecordPopover: View {
                     Label("Start Recording", systemImage: "record.circle")
                         .fontWeight(.semibold)
                 }
-                .buttonStyle(.glassProminent)
-                .tint(SeverityTone.critical.color)
+                .buttonStyle(.primaryAction(tint: SeverityTone.critical.color))
                 .keyboardShortcut(.defaultAction)
                 .disabled(recorder.selectedTarget?.destination.isReady != true)
             }
@@ -150,10 +149,10 @@ struct RecordPopover: View {
     private var header: some View {
         HStack(spacing: Spacing.m) {
             Image(systemName: "record.circle.fill")
-                .font(.system(size: 20))
+                .font(Typography.largeTileIcon)
                 .foregroundStyle(SeverityTone.critical.color)
                 .frame(width: 36, height: 36)
-                .background(SeverityTone.critical.color.opacity(0.15), in: .rect(cornerRadius: Radius.inset))
+                .background(SeverityTone.critical.color.pillFill, in: .rect(cornerRadius: Radius.inset))
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("New Recording").font(Typography.title)
                 Text("Record a flow on a simulator or device while you drive the app.")
@@ -228,8 +227,8 @@ private struct TargetDetailsCard: View {
                 .tracking(0.4)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, Spacing.xs)
-            VStack(alignment: .leading, spacing: Spacing.xs + 2) {
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Spacing.m, verticalSpacing: Spacing.xs + 2) {
+            VStack(alignment: .leading, spacing: Spacing.xsm) {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Spacing.m, verticalSpacing: Spacing.xsm) {
                     ForEach(card.rows, id: \.title) { row in
                         detailRow(row.title, row.value)
                     }
@@ -277,7 +276,7 @@ private struct EmptyTargetsCard: View {
         VStack(alignment: .leading, spacing: Spacing.m) {
             HStack(alignment: .top, spacing: Spacing.m) {
                 Image(systemName: "iphone.slash")
-                    .font(.system(size: 18))
+                    .font(Typography.tileIcon)
                     .foregroundStyle(.secondary)
                     .frame(width: 32, height: 32)
                     .background(.quaternary, in: .rect(cornerRadius: Radius.inset))
@@ -303,7 +302,7 @@ private struct EmptyTargetsCard: View {
     private func stepRow(_ step: EmptyTargetsHint.Step, number: Int, isNext: Bool) -> some View {
         HStack(spacing: Spacing.s) {
             Image(systemName: step.isDone ? "checkmark.circle.fill" : (isNext ? "\(number).circle.fill" : "\(number).circle"))
-                .font(.system(size: 15))
+                .font(Typography.rowIcon)
                 .foregroundStyle(step.isDone ? SeverityTone.positive.color : (isNext ? Color.accentColor : Color.secondary))
             Text(step.title)
                 .font(Typography.callout.weight(isNext ? .semibold : .regular))

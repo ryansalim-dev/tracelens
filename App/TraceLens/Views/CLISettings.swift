@@ -115,7 +115,7 @@ private struct WarningCard<Content: View>: View {
         Label {
             content.font(Typography.callout).fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(SeverityTone.warning.color)
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(SeverityTone.warning.foreground)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface(padding: Spacing.m)
@@ -132,7 +132,7 @@ private struct LinkRow: View {
         SettingsRow(title: title, subtitle: row.detail) {
             Label(row.summary, systemImage: symbol)
                 .font(Typography.callout.weight(.medium))
-                .foregroundStyle(row.tone == .info ? Color.secondary : row.tone.color)
+                .foregroundStyle(row.tone == .info ? Color.secondary : row.tone.foreground)
                 .help(row.detail)
         }
     }

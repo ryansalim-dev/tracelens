@@ -45,7 +45,7 @@ struct TimelineStrip: View {
                     Text(label)
                 }
             }
-            .font(.caption2.monospacedDigit())
+            .font(Typography.footnote.monospacedDigit())
             .foregroundStyle(.tertiary)
         }
     }
@@ -122,7 +122,7 @@ struct TimelineStrip: View {
     }
 
     private var legend: some View {
-        HStack(spacing: Spacing.s + 2) {
+        HStack(spacing: Spacing.sm) {
             legendItem("Hang", height: 10)
             legendItem("Hitch", height: 5)
         }
@@ -132,7 +132,7 @@ struct TimelineStrip: View {
 
     private func legendItem(_ title: String, height: CGFloat) -> some View {
         HStack(spacing: Spacing.xs) {
-            RoundedRectangle(cornerRadius: 1).fill(.secondary).frame(width: 4, height: height)
+            RoundedRectangle(cornerRadius: Radius.bar).fill(.secondary).frame(width: 4, height: height)
             Text(title)
         }
     }

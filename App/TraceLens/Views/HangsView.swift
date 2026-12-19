@@ -7,6 +7,14 @@ struct HangsView: View {
     let trace: AnalyzedTrace
 
     var body: some View {
+        VStack(spacing: 0) {
+            CaveatChipBar(model: model, trace: trace)
+            content
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    @ViewBuilder private var content: some View {
         Group {
             switch HangsPresentation.content(for: trace) {
             case .noHangsTrack:
@@ -18,7 +26,6 @@ struct HangsView: View {
                 HangsSplit(model: model, trace: trace, rows: rows)
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
@@ -65,13 +72,10 @@ private struct HangRowView: View {
     let row: HangRow
 
     var body: some View {
-        HStack(spacing: Spacing.s + 2) {
-            RoundedRectangle(cornerRadius: 2)
-                .fill(row.severity.color)
-                .frame(width: 4, height: 30)
+        SeverityBarRow(color: row.severity.color) {
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 HStack(spacing: Spacing.s) {
-                    Text(row.type).font(Typography.body.weight(.medium)).foregroundStyle(row.severity.color)
+                    Text(row.type).font(Typography.body.weight(.medium)).foregroundStyle(row.severity.foreground)
                     Text(row.duration).font(Typography.body.weight(.medium).monospacedDigit())
                     Spacer(minLength: Spacing.s)
                     Text("at \(row.start)").font(Typography.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -84,7 +88,6 @@ private struct HangRowView: View {
                 .font(Typography.caption)
             }
         }
-        .padding(.vertical, Spacing.xs)
         .help(row.cause)
     }
 }
@@ -94,7 +97,7 @@ private struct HangDetail: View {
     let hang: HangIncident
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.m + 2) {
+        VStack(alignment: .leading, spacing: Spacing.ml) {
             IncidentHeader(severity: hang.severity, type: hang.hangType, id: hang.id)
             Text(hang.headline)
                 .font(Typography.title)
@@ -146,7 +149,7 @@ private struct HitchDetail: View {
     let hitch: HitchIncident
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.m + 2) {
+        VStack(alignment: .leading, spacing: Spacing.ml) {
             IncidentHeader(severity: hitch.severity, type: "Hitch", id: hitch.id)
             Text(hitch.headline).font(Typography.title).textSelection(.enabled)
             Text(HangsPresentation.summary(for: hitch))
@@ -205,7 +208,7 @@ private struct SystemCallsList: View {
                 }
             }
         }
-        .padding(10)
+        .padding(Spacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background.tertiary, in: .rect(cornerRadius: Radius.inset))
     }

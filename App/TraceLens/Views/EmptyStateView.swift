@@ -70,7 +70,7 @@ private struct RecordAction: View {
     @State private var showsPopover = false
 
     var body: some View {
-        ActionCard(systemImage: "record.circle", tint: .red, title: title, detail: detail) {
+        ActionCard(systemImage: "record.circle", tint: SeverityTone.critical.color, title: title, detail: detail) {
             showsPopover = true
         }
         .disabled(recorder.isBusy)
@@ -100,7 +100,7 @@ private struct ActionCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: Spacing.s) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 28, weight: .medium))
+                    .font(Typography.heroIcon)
                     .foregroundStyle(tint)
                     .frame(height: Spacing.xxl + Spacing.xs, alignment: .leading)
                 Text(title).font(Typography.title)
@@ -150,7 +150,7 @@ private struct RecentResultRow: View {
                     .foregroundStyle(.tertiary)
             }
             .padding(.horizontal, Spacing.m)
-            .padding(.vertical, Spacing.s + Spacing.xxs)
+            .padding(.vertical, Spacing.sm)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
