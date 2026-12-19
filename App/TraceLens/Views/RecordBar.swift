@@ -61,7 +61,8 @@ private struct ToolbarProgress: View {
 }
 
 /// The toolbar control while recording: a pulsing dot, the elapsed time, the Flow label and Stop.
-/// A red glass capsule so a running recording is never missed.
+/// A red glass capsule so a running recording is never missed. Recordings started by
+/// `tracelens record` carry a CLI badge, so the person knows an agent is waiting on them.
 struct LiveRecordingButton: View {
     let recording: ActiveRecording
     let stop: () -> Void
@@ -77,14 +78,22 @@ struct LiveRecordingButton: View {
                         .monospacedDigit()
                         .fontWeight(.semibold)
                 }
-                Text(recording.label).lineLimit(1).opacity(0.85)
+                Text(recording.displayLabel).lineLimit(1).opacity(0.85)
+                if recording.startedFromCLI {
+                    Text("CLI")
+                        .font(Typography.badge)
+                        .padding(.horizontal, Spacing.xs)
+                        .padding(.vertical, Spacing.xxs)
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.7), lineWidth: 1))
+                }
                 Label("Stop", systemImage: "stop.fill")
                     .fontWeight(.semibold)
             }
         }
         .buttonStyle(.glassProminent)
         .tint(SeverityTone.critical.color)
-        .help("Stop on \(recording.destinationName) and analyze. Instruments: \(recording.instruments.joined(separator: ", "))")
+        .help((recording.startedFromCLI ? "Started by `tracelens record`; the agent gets the Result from `tracelens stop`. " : "")
+              + "Stop on \(recording.destinationName) and analyze. Instruments: \(recording.instruments.joined(separator: ", "))")
     }
 }
 

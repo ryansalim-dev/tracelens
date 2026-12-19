@@ -64,8 +64,7 @@ struct TargetsCommand: CLICommand {
             lines.append("Debug builds distort timings; prefer a Release build where you can.")
         }
         let suggested = discovery.targets.first { $0.destination.isSimulator && $0.destination.isReady } ?? first
-        // Points at what works today; `tracelens record` will take over once it exists.
-        lines.append("Next: confirm Target `\(suggested.buildID)` with the user, ask them to record it from the TraceLens app's Record bar, then run `tracelens show --latest`")
+        lines.append("Next: confirm Target `\(suggested.buildID)` and a Flow label with the user, then run `tracelens record --target \(suggested.buildID) --flow <label>`")
         return lines.joined(separator: "\n")
     }
 

@@ -40,7 +40,7 @@ struct CLITargetsTests {
         for text in ["Alex’s iPhone", "iOS 27.2.1", "Physical device", "Debug", "| no |", "connected"] {
             #expect(device.contains(text), "\(text) missing from \(device)")
         }
-        #expect(result.stdout.contains("Next: confirm Target `\(Self.simTarget)` with the user, ask them to record it from the TraceLens app's Record bar, then run `tracelens show --latest`"))
+        #expect(result.stdout.contains("Next: confirm Target `\(Self.simTarget)` and a Flow label with the user, then run `tracelens record --target \(Self.simTarget) --flow <label>`"))
     }
 
     @Test func physicalDevicesAreMarkedAsNeedingAllowDevice() async throws {

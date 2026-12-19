@@ -134,8 +134,15 @@ final class WorkspaceModel {
     }
 
     /// Analyzes a finished recording, with its build's sibling dSYM attached.
-    func analyzeRecording(_ recording: ActiveRecording) async {
-        await analyze(recording.analysisRequest)
+    /// Links the Result to the Recording, so a `tracelens stop` waiting on it returns the same Result.
+    func analyzeRecording(_ recording: ActiveRecording, using service: RecordingService) async {
+        guard orchestrator != nil else {
+            service.recordFailure("TraceLens could not open the Result store.", recordingID: recording.sessionID)
+            return
+        }
+        await analyze(recording.analysisRequest) { orchestrator, progress in
+            try await service.analyzeStopped(recording, with: orchestrator, progress: progress)
+        }
     }
 
     // MARK: - Scope
@@ -195,7 +202,11 @@ final class WorkspaceModel {
                                       metadata: openRecord?.recordingMetadata ?? RecordingMetadata(), force: true))
     }
 
-    private func analyze(_ request: AnalysisRequest) async {
+    typealias AnalysisRun = @MainActor (TraceAnalysisOrchestrator, @escaping @Sendable (AnalysisProgress) -> Void)
+        async throws -> (record: TraceResultRecord?, trace: AnalyzedTrace)
+
+    /// Analyzes `request` (or runs `run` in its place) with progress shown, then opens the Result.
+    private func analyze(_ request: AnalysisRequest, run: AnalysisRun? = nil) async {
         guard let orchestrator else { return }
         isAnalyzing = true
         progressMessage = "Analyzing \(request.traceURL.lastPathComponent)…"
@@ -203,8 +214,13 @@ final class WorkspaceModel {
         defer { isAnalyzing = false }
         await orchestrator.update(settings: settings.analysis)
         do {
-            let result = try await orchestrator.analyzeAndStore(request) { progress in
+            let progress: @Sendable (AnalysisProgress) -> Void = { progress in
                 Task { @MainActor [weak self] in self?.progressMessage = progress.step }
+            }
+            let result = if let run {
+                try await run(orchestrator, progress)
+            } else {
+                try await orchestrator.analyzeAndStore(request, progress: progress)
             }
             show(result.trace, record: result.record)
             await refreshResults()

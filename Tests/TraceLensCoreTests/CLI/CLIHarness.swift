@@ -4,11 +4,14 @@ import TraceLensCLI
 
 /// Runs `tracelens` commands in-process against a temporary store home, a fake subprocess
 /// runner and the fixture extractor, capturing stdout, stderr and the exit code.
-final class CLIHarness: Sendable {
+final class CLIHarness: @unchecked Sendable {
     let home: URL
     let workingDirectory: URL
     let derivedData: URL
     let runner = FakeSubprocessRunner()
+    let recorder = FakeRecorder()
+    let clock = FakeClock()
+    var resultWaitTimeout: Duration = .seconds(120)
     let extractor: any TraceExtractor
 
     init(extractor: any TraceExtractor = FixtureExtractor()) throws {
@@ -29,7 +32,8 @@ final class CLIHarness: Sendable {
     var dependencies: CLIDependencies {
         CLIDependencies(paths: paths, runner: runner, extractor: extractor,
                         workingDirectory: workingDirectory, environment: ["TRACELENS_HOME": home.path],
-                        derivedDataRoot: derivedData)
+                        derivedDataRoot: derivedData, recorder: recorder, now: { [clock] in clock.now },
+                        resultWaitTimeout: resultWaitTimeout)
     }
 
     /// Creates an empty `.trace` bundle in the working directory; the fixture extractor serves its contents.
@@ -66,6 +70,16 @@ final class CLIHarness: Sendable {
         }
         runner.respond(to: "devicectl list devices", jsonOutput: Data(devicectl.utf8))
         runner.respond(to: "devicectl device info processes", jsonOutput: Data(#"{"result":{"runningProcesses":[]}}"#.utf8))
+    }
+
+    /// Discovery fixtures plus HitchyCart built for the simulator and for devices, with `xctrace`
+    /// resolvable, so `record` can start on either Target.
+    func prepareRecording(deviceConnected: Bool = true, simulatorConfiguration: String = "Release") throws {
+        try respondWithDiscoveryFixtures(deviceConnected: deviceConnected)
+        try makeBuild("HitchyCart", bundleID: "dev.tracelens.samples.HitchyCart", configuration: simulatorConfiguration,
+                      platform: "iphonesimulator", dsym: true)
+        try makeBuild("HitchyCart", bundleID: "dev.tracelens.samples.HitchyCart", configuration: "Debug", platform: "iphoneos")
+        runner.respond(to: "--find xctrace", stdout: "/Applications/Xcode.app/usr/bin/xctrace\n")
     }
 
     func run(_ arguments: String...) async -> CLIOutput {
@@ -122,4 +136,77 @@ final class FakeSubprocessRunner: SubprocessRunning, @unchecked Sendable {
         }
         return result
     }
+}
+
+/// Stands in for the detached `xctrace record`: "starts tracing" as soon as it is spawned, and
+/// writes the trace bundle when interrupted or when its time limit runs out.
+final class FakeRecorder: RecorderProcessControl, @unchecked Sendable {
+    private let lock = NSLock()
+    private var nextPID: Int32 = 50_000
+    private var alive: Set<Int32> = []
+    private var outputs: [Int32: URL] = [:]
+    private var _spawned: [[String]] = []
+    private var _interrupted: [Int32] = []
+    private var _finishOnInterrupt = true
+    private var _failStart = false
+
+    /// The arguments of every xctrace spawned.
+    var spawned: [[String]] { lock.withLock { _spawned } }
+    var interrupted: [Int32] { lock.withLock { _interrupted } }
+
+    /// When false, `interrupt` records SIGINT without finishing xctrace until `finish(_:)` is called.
+    var finishOnInterrupt: Bool {
+        get { lock.withLock { _finishOnInterrupt } }
+        set { lock.withLock { _finishOnInterrupt = newValue } }
+    }
+
+    /// When true, the next spawn exits immediately without printing "Recording started".
+    var failStart: Bool {
+        get { lock.withLock { _failStart } }
+        set { lock.withLock { _failStart = newValue } }
+    }
+
+    func spawnDetached(executable: String, arguments: [String], log: URL) throws -> Int32 {
+        let shouldFail = lock.withLock { _failStart }
+        if shouldFail {
+            try "xctrace: simulated start failure\n".write(to: log, atomically: true, encoding: .utf8)
+            return lock.withLock {
+                nextPID += 1
+                _spawned.append(arguments)
+                return nextPID
+            }
+        }
+        try "Starting recording with the Time Profiler template. Ctrl-C to stop the recording.\n"
+            .write(to: log, atomically: true, encoding: .utf8)
+        return lock.withLock {
+            nextPID += 1
+            alive.insert(nextPID)
+            _spawned.append(arguments)
+            if let flag = arguments.firstIndex(of: "--output") { outputs[nextPID] = URL(fileURLWithPath: arguments[flag + 1]) }
+            return nextPID
+        }
+    }
+
+    func isAlive(_ pid: Int32) -> Bool { lock.withLock { alive.contains(pid) } }
+
+    func interrupt(_ pid: Int32) {
+        let shouldFinish = lock.withLock {
+            _interrupted.append(pid)
+            return _finishOnInterrupt
+        }
+        if shouldFinish { finish(pid) }
+    }
+
+    /// xctrace exits on its own, as when the time limit runs out.
+    func finish(_ pid: Int32) {
+        let output = lock.withLock { alive.remove(pid) == nil ? nil : outputs[pid] }
+        if let output { try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true) }
+    }
+}
+
+final class FakeClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _now = Date(timeIntervalSince1970: 1_800_000_000)
+    var now: Date { lock.withLock { _now } }
+    func advance(by seconds: TimeInterval) { lock.withLock { _now += seconds } }
 }

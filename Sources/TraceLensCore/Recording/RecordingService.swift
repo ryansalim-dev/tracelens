@@ -10,6 +10,13 @@ public enum RecordingMode: Sendable, Codable, Hashable {
     case attach(pid: Int32)
 }
 
+/// Who started a Recording.
+public enum RecordingOrigin: String, Sendable, Codable, Hashable {
+    case app
+    /// `tracelens record`: a coding agent is waiting on `tracelens stop` for its Result.
+    case cli
+}
+
 public struct RecordingRequest: Sendable {
     public var target: RecordTarget
     /// The Result's label (and xctrace run name).
@@ -21,9 +28,11 @@ public struct RecordingRequest: Sendable {
     public var mode: RecordingMode
     public var timeLimitSeconds: Int?
     public var environment: [String: String]
+    public var origin: RecordingOrigin
 
     public init(target: RecordTarget, label: String, flowLabel: String? = nil, preset: RecordingPreset = .allPillars,
-                mode: RecordingMode = .launch, timeLimitSeconds: Int? = nil, environment: [String: String] = [:]) {
+                mode: RecordingMode = .launch, timeLimitSeconds: Int? = nil, environment: [String: String] = [:],
+                origin: RecordingOrigin = .app) {
         self.target = target
         self.label = label
         self.flowLabel = flowLabel
@@ -31,6 +40,7 @@ public struct RecordingRequest: Sendable {
         self.mode = mode
         self.timeLimitSeconds = timeLimitSeconds
         self.environment = environment
+        self.origin = origin
     }
 }
 
@@ -57,6 +67,13 @@ public struct ActiveRecording: Sendable, Codable, Hashable {
     public var buildConfiguration: String?
     public var binaryID: String?
     public var flowLabel: String?
+    /// Nil in files written before the CLI could record; those came from the app.
+    public var origin: RecordingOrigin?
+
+    public var startedFromCLI: Bool { origin == .cli }
+
+    /// The Flow label when set, otherwise the Recording's label.
+    public var displayLabel: String { flowLabel ?? label }
 
     public var traceURL: URL { URL(fileURLWithPath: tracePath) }
 
@@ -70,6 +87,63 @@ public struct ActiveRecording: Sendable, Codable, Hashable {
     public var metadata: RecordingMetadata {
         RecordingMetadata(flowLabel: flowLabel, buildID: buildID, preset: preset,
                           buildConfiguration: buildConfiguration, binaryID: binaryID)
+    }
+}
+
+/// A Recording after it stopped, persisted to `last-recording.json`. It links the Recording
+/// to the Result its analysis stored, so `tracelens stop` returns that Result even when the
+/// Recording was stopped by the app or by its time limit.
+///
+/// Encoded flat (the Recording's own fields plus the link's), so stopping claims a Recording
+/// by atomically renaming `active-recording.json` to `last-recording.json`.
+public struct StoppedRecording: Sendable, Codable, Hashable {
+    public var recording: ActiveRecording
+    /// Set once the analysis stored its Result.
+    public var resultID: String?
+    /// Set when the trace could not be finalized or analyzed.
+    public var failure: String?
+    /// Set once `tracelens stop` has printed the outcome, so it is handed back only once.
+    public var collected: Bool
+    /// PID of the process that claimed this Recording, so a waiting `tracelens stop` fails
+    /// promptly if that process exits before settling it.
+    public var claimerPID: Int32?
+
+    public var isSettled: Bool { resultID != nil || failure != nil }
+    /// True when this Recording was started by the CLI and `tracelens stop` hasn't collected its outcome yet.
+    public var isPendingCLIStop: Bool { recording.startedFromCLI && !collected }
+    /// True while the claiming process is still alive (or unknown in older files).
+    public var isClaimerAlive: Bool {
+        guard let pid = claimerPID, pid > 0 else { return true }
+        return kill(pid, 0) == 0 || errno == EPERM
+    }
+
+    public init(recording: ActiveRecording, resultID: String? = nil, failure: String? = nil,
+                collected: Bool = false, claimerPID: Int32? = nil) {
+        self.recording = recording
+        self.resultID = resultID
+        self.failure = failure
+        self.collected = collected
+        self.claimerPID = claimerPID
+    }
+
+    private enum CodingKeys: String, CodingKey { case resultID, failure, collected, claimerPID }
+
+    public init(from decoder: Decoder) throws {
+        recording = try ActiveRecording(from: decoder)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        resultID = try container.decodeIfPresent(String.self, forKey: .resultID)
+        failure = try container.decodeIfPresent(String.self, forKey: .failure)
+        collected = try container.decodeIfPresent(Bool.self, forKey: .collected) ?? false
+        claimerPID = try container.decodeIfPresent(Int32.self, forKey: .claimerPID)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        try recording.encode(to: encoder)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(resultID, forKey: .resultID)
+        try container.encodeIfPresent(failure, forKey: .failure)
+        try container.encode(collected, forKey: .collected)
+        try container.encodeIfPresent(claimerPID, forKey: .claimerPID)
     }
 }
 
@@ -110,13 +184,20 @@ public enum RecordingError: Error, LocalizedError, Sendable {
 public struct RecordingService: Sendable {
     public var paths: StorePaths
     public var runner: any SubprocessRunning
+    public var processes: any RecorderProcessControl
     public var startTimeout: Duration
     public var stopTimeout: Duration
+    /// Stamps a Recording's start time.
+    public var now: @Sendable () -> Date
 
     public init(paths: StorePaths = .default, runner: any SubprocessRunning = ProcessSubprocessRunner(),
-                startTimeout: Duration = .seconds(120), stopTimeout: Duration = .seconds(300)) {
+                processes: any RecorderProcessControl = LiveRecorderProcessControl(),
+                startTimeout: Duration = .seconds(120), stopTimeout: Duration = .seconds(300),
+                now: @escaping @Sendable () -> Date = { Date() }) {
+        self.now = now
         self.paths = paths
         self.runner = runner
+        self.processes = processes
         self.startTimeout = startTimeout
         self.stopTimeout = stopTimeout
     }
@@ -125,14 +206,49 @@ public struct RecordingService: Sendable {
 
     public func active() -> ActiveRecording? {
         guard let data = try? Data(contentsOf: paths.activeRecording) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(ActiveRecording.self, from: data)
+        return try? Self.decoder.decode(ActiveRecording.self, from: data)
     }
 
     public func status() -> RecordingStatus {
         guard let recording = active() else { return .idle }
-        return Self.isRecorderAlive(recording.pid) ? .recording(recording) : .finished(recording)
+        return processes.isAlive(recording.pid) ? .recording(recording) : .finished(recording)
+    }
+
+    /// The most recently stopped Recording and the Result it produced, if any.
+    public func lastStopped() -> StoppedRecording? {
+        guard let data = try? Data(contentsOf: paths.lastRecording) else { return nil }
+        return try? Self.decoder.decode(StoppedRecording.self, from: data)
+    }
+
+    /// Links a stopped Recording to the Result its analysis stored.
+    public func recordResult(_ resultID: String, recordingID: String) {
+        updateLastStopped(recordingID: recordingID) { $0.resultID = resultID }
+    }
+
+    /// Records why a stopped Recording produced no Result.
+    public func recordFailure(_ message: String, recordingID: String) {
+        updateLastStopped(recordingID: recordingID) { $0.failure = message }
+    }
+
+    /// Marks a stopped Recording's outcome as collected by `tracelens stop`.
+    public func markCollected(recordingID: String) {
+        updateLastStopped(recordingID: recordingID) { $0.collected = true }
+    }
+
+    private func updateLastStopped(recordingID: String, _ change: (inout StoppedRecording) -> Void) {
+        guard var stopped = lastStopped(), stopped.recording.sessionID == recordingID else { return }
+        change(&stopped)
+        try? Self.encoder.encode(stopped).write(to: paths.lastRecording, options: .atomic)
+    }
+
+    /// Rejects destinations that are offline or have Developer Mode turned off.
+    public static func validateDestination(_ destination: RecordingDestination) throws {
+        guard destination.state != .offline else {
+            throw RecordingError.destinationNotReady("\(destination.name) is offline. Connect it and unlock it.")
+        }
+        if destination.developerModeEnabled == false {
+            throw RecordingError.destinationNotReady("Developer Mode is off on \(destination.name). Turn it on in Settings › Privacy & Security.")
+        }
     }
 
     // MARK: Plan
@@ -170,17 +286,17 @@ public struct RecordingService: Sendable {
     /// Installs the build if needed, spawns xctrace and returns once tracing is live.
     public func start(_ request: RecordingRequest, progress: (@Sendable (String) -> Void)? = nil) async throws -> ActiveRecording {
         switch status() {
-        case .recording(let r): throw RecordingError.alreadyRecording(r)
-        case .finished: clearActive()
-        case .idle: break
+        case .recording(let r):
+            throw RecordingError.alreadyRecording(r)
+        case .finished(let r) where r.startedFromCLI && FileManager.default.fileExists(atPath: r.tracePath):
+            throw RecordingError.alreadyRecording(r)
+        case .finished:
+            clearActive()
+        case .idle:
+            break
         }
         let destination = request.target.destination
-        guard destination.state != .offline else {
-            throw RecordingError.destinationNotReady("\(destination.name) is offline. Connect it and unlock it.")
-        }
-        if destination.developerModeEnabled == false {
-            throw RecordingError.destinationNotReady("Developer Mode is off on \(destination.name). Turn it on in Settings › Privacy & Security.")
-        }
+        try Self.validateDestination(destination)
         try paths.createDirectories()
 
         let plan = await plan(for: request)
@@ -202,9 +318,12 @@ public struct RecordingService: Sendable {
         if registered { var check: Int32 = 0; notify_check(token, &check) }  // the first check always fires
 
         progress?("Starting xctrace")
-        let pid = try Self.spawnDetached(executable: xctrace, arguments: args, log: log)
+        // A new Recording supersedes any uncollected outcome from an earlier one, so a failed start
+        // can't make a subsequent `tracelens stop` return an older Recording's Result.
+        try? FileManager.default.removeItem(at: paths.lastRecording)
+        let pid = try processes.spawnDetached(executable: xctrace, arguments: args, log: log)
         let recording = Self.makeActiveRecording(request: request, plan: plan, sessionID: sessionID, pid: pid,
-                                                 trace: trace, log: log, startedAt: Date())
+                                                 trace: trace, log: log, startedAt: now())
         try writeActive(recording)
 
         // Wait for the Darwin notification (or xctrace's own "started" line) so the
@@ -218,14 +337,14 @@ public struct RecordingService: Sendable {
             }
             let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
             if text.contains("Ctrl-C to stop") || text.contains("Recording started") { return recording }
-            if !Self.isRecorderAlive(pid) {
+            if !processes.isAlive(pid) {
                 clearActive()
                 throw RecordingError.startFailed(text)
             }
             try await Task.sleep(for: .milliseconds(100))
         }
         let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-        _ = kill(pid, SIGINT)
+        processes.interrupt(pid)
         clearActive()
         throw RecordingError.startTimedOut(log: text)
     }
@@ -248,7 +367,8 @@ public struct RecordingService: Sendable {
             isSimulator: destination.isSimulator, appPath: build.appPath, bundleID: build.bundleID,
             dsymPath: build.dsymPath, preset: request.preset, instruments: plan.instruments, notes: plan.notes,
             startedAt: startedAt, timeLimitSeconds: request.timeLimitSeconds,
-            buildConfiguration: build.configuration, binaryID: binaryID, flowLabel: request.flowLabel)
+            buildConfiguration: build.configuration, binaryID: binaryID, flowLabel: request.flowLabel,
+            origin: request.origin)
     }
 
     func install(_ target: RecordTarget) async throws {
@@ -273,27 +393,57 @@ public struct RecordingService: Sendable {
 
     // MARK: Stop
 
-    /// Sends SIGINT (never SIGKILL) so Instruments finalizes the bundle, waits for xctrace
-    /// to exit, clears `active-recording.json` and returns the finished session.
+    /// Claims the Recording atomically by moving `active-recording.json` to `last-recording.json`,
+    /// sends SIGINT once (never SIGKILL) so Instruments finalizes the bundle, and waits for xctrace
+    /// to exit. Claiming first guarantees that if the app and the CLI stop at once, only one sends
+    /// SIGINT; the other gets `notRecording` and waits on `last-recording.json` for the claimer's
+    /// Result. The caller analyzes the returned Recording and links its Result via `analyzeStopped`.
     @discardableResult
     public func stop(progress: (@Sendable (String) -> Void)? = nil) async throws -> ActiveRecording {
         guard let recording = active() else { throw RecordingError.notRecording }
-        if Self.isRecorderAlive(recording.pid) {
+        guard rename(paths.activeRecording.path, paths.lastRecording.path) == 0 else { throw RecordingError.notRecording }
+        updateLastStopped(recordingID: recording.sessionID) { $0.claimerPID = getpid() }
+        if processes.isAlive(recording.pid) {
             progress?("Stopping and finalizing the trace")
-            _ = kill(recording.pid, SIGINT)
+            processes.interrupt(recording.pid)
             let clock = SuspendingClock()  // time asleep does not count toward the timeout
             let deadline = clock.now + stopTimeout
-            while Self.isRecorderAlive(recording.pid) {
-                guard clock.now < deadline else { throw RecordingError.stopTimedOut(pid: recording.pid) }
+            while processes.isAlive(recording.pid) {
+                guard clock.now < deadline else {
+                    _ = rename(paths.lastRecording.path, paths.activeRecording.path)
+                    throw RecordingError.stopTimedOut(pid: recording.pid)
+                }
                 try await Task.sleep(for: .milliseconds(200))
             }
         }
-        clearActive()
         guard FileManager.default.fileExists(atPath: recording.tracePath) else {
             let log = (try? String(contentsOfFile: recording.logPath, encoding: .utf8)) ?? ""
-            throw RecordingError.traceMissing(recording.tracePath + (log.isEmpty ? "" : "\n\(log.suffix(800))"))
+            let error = RecordingError.traceMissing(recording.tracePath + (log.isEmpty ? "" : "\n\(log.suffix(800))"))
+            recordFailure(error.localizedDescription, recordingID: recording.sessionID)
+            throw error
         }
         return recording
+    }
+
+    /// Analyzes a Recording this process stopped (claimed), stores its Result and links it from
+    /// `last-recording.json`, so a `tracelens stop` waiting on it gets the same Result.
+    public func analyzeStopped(
+        _ recording: ActiveRecording, with orchestrator: TraceAnalysisOrchestrator,
+        progress: (@Sendable (AnalysisProgress) -> Void)? = nil
+    ) async throws -> (record: TraceResultRecord?, trace: AnalyzedTrace) {
+        do {
+            let result = try await orchestrator.analyzeAndStore(recording.analysisRequest, progress: progress)
+            if let record = result.record {
+                recordResult(record.resultID, recordingID: recording.sessionID)
+            } else {
+                recordFailure("The Result was not stored.", recordingID: recording.sessionID)
+            }
+            return result
+        } catch {
+            recordFailure("Analysis of \(recording.traceURL.lastPathComponent) failed: \(error.localizedDescription)",
+                          recordingID: recording.sessionID)
+            throw error
+        }
     }
 
     /// Drops a session whose xctrace is gone without touching any process.
@@ -302,10 +452,20 @@ public struct RecordingService: Sendable {
     }
 
     func writeActive(_ recording: ActiveRecording) throws {
+        try Self.encoder.encode(recording).write(to: paths.activeRecording, options: .atomic)
+    }
+
+    private static var encoder: JSONEncoder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(recording).write(to: paths.activeRecording, options: .atomic)
+        return encoder
+    }
+
+    private static var decoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
     }
 
     // MARK: Process helpers
@@ -317,41 +477,8 @@ public struct RecordingService: Sendable {
         return "rec_\(formatter.string(from: Date()))_\(String(UInt32.random(in: 0...0xFFFF), radix: 16))"
     }
 
-    /// Spawns in a new session (setsid) with stdout and stderr going to `log`.
-    static func spawnDetached(executable: String, arguments: [String], log: URL) throws -> Int32 {
-        var attr: posix_spawnattr_t?
-        posix_spawnattr_init(&attr)
-        defer { posix_spawnattr_destroy(&attr) }
-        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID))
-
-        var actions: posix_spawn_file_actions_t?
-        posix_spawn_file_actions_init(&actions)
-        defer { posix_spawn_file_actions_destroy(&actions) }
-        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
-        posix_spawn_file_actions_addopen(&actions, 1, log.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
-        posix_spawn_file_actions_adddup2(&actions, 1, 2)
-
-        let argv: [UnsafeMutablePointer<CChar>?] = ([executable] + arguments).map { strdup($0) } + [nil]
-        defer { argv.forEach { free($0) } }
-        var pid: pid_t = 0
-        let status = posix_spawn(&pid, executable, &actions, &attr, argv, environ)
-        guard status == 0 else { throw RecordingError.startFailed(String(cString: strerror(status))) }
-        return pid
-    }
-
-    /// True while the pid is a live xctrace. Reaps it when it is our own child, so an
-    /// exited child is not mistaken for a running one; checks the executable name so a
-    /// reused pid from a stale session is not signalled.
+    /// True while the pid is a live xctrace.
     public static func isRecorderAlive(_ pid: Int32) -> Bool {
-        guard pid > 0 else { return false }
-        var status: Int32 = 0
-        let reaped = waitpid(pid, &status, WNOHANG)
-        if reaped == pid { return false }
-        if reaped == -1 && errno != ECHILD { return false }
-        guard kill(pid, 0) == 0 || errno == EPERM else { return false }
-        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return true }
-        let path = buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
-        return path.hasSuffix("/xctrace")
+        LiveRecorderProcessControl.isRecorderAlive(pid)
     }
 }

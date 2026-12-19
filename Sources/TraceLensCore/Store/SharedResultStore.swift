@@ -27,6 +27,8 @@ public struct StorePaths: Sendable, Hashable {
     public var database: URL { root.appendingPathComponent("results.sqlite") }
     public var databaseWAL: URL { root.appendingPathComponent("results.sqlite-wal") }
     public var activeRecording: URL { root.appendingPathComponent("active-recording.json") }
+    /// The most recently stopped Recording, linked to its Result.
+    public var lastRecording: URL { root.appendingPathComponent("last-recording.json") }
     public var traces: URL { root.appendingPathComponent("traces", isDirectory: true) }
     public var digests: URL { root.appendingPathComponent("digests", isDirectory: true) }
     public var symbolicated: URL { root.appendingPathComponent("symbolicated", isDirectory: true) }

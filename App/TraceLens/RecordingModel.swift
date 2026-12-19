@@ -76,8 +76,14 @@ final class RecordingModel {
         case (.recording(let r), .idle):
             phase = .recording(r)
             notes = r.notes
+        case (.recording(let r), .recording(let current)) where r.sessionID != current.sessionID:
+            phase = .recording(r)
+            notes = r.notes
         case (.finished(let r), .recording):
-            // xctrace hit its time limit (or quit); finish the session and analyze.
+            // xctrace hit its time limit (or quit); finish the Recording and analyze.
+            Task { await self.finish(expected: r) }
+        case (.finished(let r), .idle) where FileManager.default.fileExists(atPath: r.tracePath):
+            // A time-limited Recording finished between polls; analyze and link its Result.
             Task { await self.finish(expected: r) }
         case (.idle, .recording):
             // Stopped elsewhere (the CLI); it analyzes and stores the result itself.
@@ -120,7 +126,11 @@ final class RecordingModel {
             let finished = try await service.stop()
             phase = .idle
             label = ""
-            await workspace?.analyzeRecording(finished)
+            await workspace?.analyzeRecording(finished, using: service)
+        } catch RecordingError.notRecording {
+            // `tracelens stop` claimed it in the same moment; it analyzes and stores the Result itself.
+            phase = .idle
+            await workspace?.refreshResults()
         } catch RecordingError.stopTimedOut(let pid) {
             phase = .recording(expected)
             errorMessage = RecordingError.stopTimedOut(pid: pid).localizedDescription

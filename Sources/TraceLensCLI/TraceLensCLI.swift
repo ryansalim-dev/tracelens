@@ -11,16 +11,27 @@ public struct CLIDependencies: Sendable {
     public var environment: [String: String]
     /// Where `targets` looks for Xcode builds.
     public var derivedDataRoot: URL
+    /// The detached xctrace process `record` starts and `stop` interrupts.
+    public var recorder: any RecorderProcessControl
+    public var now: @Sendable () -> Date
+    /// How long `stop` waits for an analysis another process (the app) is running.
+    public var resultWaitTimeout: Duration
 
     public init(paths: StorePaths, runner: any SubprocessRunning, extractor: any TraceExtractor,
                 workingDirectory: URL, environment: [String: String],
-                derivedDataRoot: URL = BuildDiscoveryService.defaultDerivedData) {
+                derivedDataRoot: URL = BuildDiscoveryService.defaultDerivedData,
+                recorder: any RecorderProcessControl = LiveRecorderProcessControl(),
+                now: @escaping @Sendable () -> Date = { Date() },
+                resultWaitTimeout: Duration = .seconds(900)) {
         self.paths = paths
         self.runner = runner
         self.extractor = extractor
         self.workingDirectory = workingDirectory
         self.environment = environment
         self.derivedDataRoot = derivedDataRoot
+        self.recorder = recorder
+        self.now = now
+        self.resultWaitTimeout = resultWaitTimeout
     }
 
     /// The real process: the shared store (`TRACELENS_HOME` overrides it), `xcrun xctrace`, the current directory.
@@ -48,6 +59,11 @@ public enum CLIExitCode: Int32, Sendable, CaseIterable {
     case usage = 2
     case resultNotFound = 3
     case analysisFailed = 4
+    case recordingRunning = 5
+    case noRecording = 6
+    case targetUnavailable = 7
+    case deviceNotAllowed = 8
+    case recordingFailed = 9
 
     var meaning: String {
         switch self {
@@ -56,6 +72,11 @@ public enum CLIExitCode: Int32, Sendable, CaseIterable {
         case .usage: "usage error (bad arguments, options or input path)"
         case .resultNotFound: "Result not found"
         case .analysisFailed: "analysis failed"
+        case .recordingRunning: "a Recording is already running"
+        case .noRecording: "no Recording is running"
+        case .targetUnavailable: "Target not found or offline"
+        case .deviceNotAllowed: "physical device refused without --allow-device"
+        case .recordingFailed: "the Recording could not start or finish"
         }
     }
 }
@@ -136,7 +157,7 @@ struct OutputOptions: ParsableArguments {
 struct RootCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "tracelens",
-        abstract: "Analyze Instruments traces of iOS apps and read their Results.",
+        abstract: "Record and analyze Instruments traces of iOS apps, and read their Results.",
         discussion: """
             Results live in the store the TraceLens app uses (TRACELENS_HOME overrides its location), \
             so anything analyzed here shows up in the app's history. The app doesn't need to be running.
@@ -144,5 +165,6 @@ struct RootCommand: ParsableCommand {
             Exit codes:
             \(CLIExitCode.allCases.map { "  \($0.rawValue)  \($0.meaning)" }.joined(separator: "\n"))
             """,
-        subcommands: [AnalyzeCommand.self, ListCommand.self, ShowCommand.self, TargetsCommand.self, PromptCommand.self, ExportCommand.self])
+        subcommands: [AnalyzeCommand.self, ListCommand.self, ShowCommand.self, TargetsCommand.self, RecordCommand.self,
+                      StopCommand.self, StatusCommand.self, PromptCommand.self, ExportCommand.self])
 }
