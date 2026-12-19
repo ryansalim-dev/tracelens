@@ -69,7 +69,7 @@ struct CLIUsageTests {
         }
     }
 
-    @Test(arguments: ["analyze", "list", "show"])
+    @Test(arguments: ["analyze", "list", "show", "targets"])
     func everyCommandHasHelp(command: String) async throws {
         let cli = try CLIHarness()
 

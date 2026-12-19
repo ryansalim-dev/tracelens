@@ -9,14 +9,18 @@ public struct CLIDependencies: Sendable {
     public var extractor: any TraceExtractor
     public var workingDirectory: URL
     public var environment: [String: String]
+    /// Where `targets` looks for Xcode builds.
+    public var derivedDataRoot: URL
 
     public init(paths: StorePaths, runner: any SubprocessRunning, extractor: any TraceExtractor,
-                workingDirectory: URL, environment: [String: String]) {
+                workingDirectory: URL, environment: [String: String],
+                derivedDataRoot: URL = BuildDiscoveryService.defaultDerivedData) {
         self.paths = paths
         self.runner = runner
         self.extractor = extractor
         self.workingDirectory = workingDirectory
         self.environment = environment
+        self.derivedDataRoot = derivedDataRoot
     }
 
     /// The real process: the shared store (`TRACELENS_HOME` overrides it), `xcrun xctrace`, the current directory.
@@ -140,5 +144,5 @@ struct RootCommand: ParsableCommand {
             Exit codes:
             \(CLIExitCode.allCases.map { "  \($0.rawValue)  \($0.meaning)" }.joined(separator: "\n"))
             """,
-        subcommands: [AnalyzeCommand.self, ListCommand.self, ShowCommand.self])
+        subcommands: [AnalyzeCommand.self, ListCommand.self, ShowCommand.self, TargetsCommand.self])
 }
