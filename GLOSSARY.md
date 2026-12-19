@@ -37,6 +37,14 @@ _Avoid_: issue, problem, warning
 The overall health of a result: Healthy, Needs Attention, or Critical.
 _Avoid_: score, grade
 
+**Scope**:
+The run, process and time window a result covers. A result scoped to part of a trace belongs to the whole-trace result of that same trace.
+_Avoid_: filter, range (for the whole thing)
+
+**Caveat**:
+A condition that limits how far a result can be trusted, such as a simulator recording, missing symbols or a missing track.
+_Avoid_: banner, warning
+
 **App Frame**:
 A stack frame from the app's own code, as opposed to system, third-party or unsymbolicated frames.
 
