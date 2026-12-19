@@ -58,12 +58,6 @@ final class WorkspaceModel {
 
     var settings: TraceLensSettings
 
-    /// Scope-bar edits, applied with `applyScope()`.
-    var scopeRun = 1
-    var scopeProcess: String?
-    var scopeStartSeconds = ""
-    var scopeEndSeconds = ""
-
     /// A hang or call-tree selection other views can react to.
     var selectedHangID: String?
     /// The Finding shown in the Findings detail pane. Nil (or stale) falls back to the top-ranked Finding.
@@ -131,10 +125,6 @@ final class WorkspaceModel {
         selectedResultID = record?.resultID
         selectedHangID = nil
         selectedFindingID = FindingsPresentation.initialSelection(for: digest)
-        scopeRun = digest.scope.runNumber
-        scopeProcess = digest.scope.processTitle
-        scopeStartSeconds = digest.scope.timeStartNs.map { Self.seconds($0) } ?? ""
-        scopeEndSeconds = digest.scope.timeEndNs.map { Self.seconds($0) } ?? ""
     }
 
     // MARK: - Import & analysis
@@ -148,34 +138,46 @@ final class WorkspaceModel {
         await analyze(recording.analysisRequest)
     }
 
-    func applyScope() async {
-        guard let trace else { return }
-        var scope = TraceScope(runNumber: scopeRun, processTitle: scopeProcess)
-        scope.timeStartNs = Self.nanoseconds(scopeStartSeconds)
-        scope.timeEndNs = Self.nanoseconds(scopeEndSeconds)
-        let label = scope.hasTimeWindow ? "\(baseLabel(trace.label)) [\(scopeStartSeconds.isEmpty ? "0" : scopeStartSeconds)–\(scopeEndSeconds.isEmpty ? "end" : scopeEndSeconds)s]" : baseLabel(trace.label)
-        await analyze(AnalysisRequest(traceURL: URL(fileURLWithPath: trace.tracePath), label: label, scope: scope,
+    // MARK: - Scope
+
+    /// Re-analyzes the open trace under `scope` straight away; each Scope is stored as its own Result.
+    /// Does nothing when `scope` is already the open Result's Scope or an analysis is running.
+    func apply(scope: TraceScope) async {
+        guard let trace, !isAnalyzing, scope != trace.scope else { return }
+        await analyze(AnalysisRequest(traceURL: URL(fileURLWithPath: trace.tracePath),
+                                      label: ScopedResultLabel.label(base: trace.label, scope: scope), scope: scope,
                                       source: openRecord?.source ?? .imported,
                                       metadata: openRecord?.recordingMetadata ?? RecordingMetadata()))
     }
 
-    func resetScope() async {
-        scopeStartSeconds = ""
-        scopeEndSeconds = ""
-        await applyScope()
+    /// Keeps the open Run and Process and narrows to a time window, in seconds from the start of the
+    /// whole trace (the same axis hang start times use). Nil leaves that end open.
+    func scope(toTimeWindow startSeconds: Double?, _ endSeconds: Double?) async {
+        guard var scope = trace?.scope else { return }
+        let ns = { (seconds: Double) in UInt64(max(0, seconds) * 1e9) }
+        scope.timeStartNs = startSeconds.map(ns)
+        scope.timeEndNs = endSeconds.map(ns)
+        if let start = scope.timeStartNs, let end = scope.timeEndNs, end <= start { return }
+        await apply(scope: scope)
+    }
+
+    /// Clears the time window (keeping Run and Process) and re-analyzes the whole trace.
+    func resetToWholeTrace() async {
+        await scope(toTimeWindow: nil, nil)
     }
 
     /// Narrows the scope to one hang (with a little context either side) and re-analyzes.
     func scope(toHang hang: HangIncident) async {
+        guard var scope = trace?.scope else { return }
         let padding: UInt64 = 50_000_000
-        scopeStartSeconds = Self.seconds(hang.startNs > padding ? hang.startNs - padding : 0)
-        scopeEndSeconds = Self.seconds(hang.endNs + padding)
-        await applyScope()
+        scope.timeStartNs = hang.startNs > padding ? hang.startNs - padding : 0
+        scope.timeEndNs = hang.endNs + padding
+        await apply(scope: scope)
     }
 
     func attachDSYM(_ dsym: URL) async {
         guard let trace else { return }
-        await analyze(AnalysisRequest(traceURL: URL(fileURLWithPath: trace.tracePath), label: baseLabel(trace.label),
+        await analyze(AnalysisRequest(traceURL: URL(fileURLWithPath: trace.tracePath), label: ScopedResultLabel.label(base: trace.label, scope: trace.scope),
                                       scope: trace.scope, source: openRecord?.source ?? .imported,
                                       metadata: openRecord?.recordingMetadata ?? RecordingMetadata(), dsym: dsym, force: true))
     }
@@ -282,11 +284,6 @@ final class WorkspaceModel {
     }
 
     // MARK: - Helpers
-
-    private func baseLabel(_ label: String) -> String {
-        if let bracket = label.range(of: " [", options: .backwards), label.hasSuffix("s]") { return String(label[..<bracket.lowerBound]) }
-        return label
-    }
 
     static func seconds(_ ns: UInt64) -> String {
         Formatting.number(Double(ns) / 1e9, decimals: 3)

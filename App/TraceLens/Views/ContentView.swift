@@ -103,6 +103,11 @@ struct WorkspaceToolbar: ToolbarContent {
             .help("Import an Instruments .trace file (⌘O)")
         }
         ToolbarItem(placement: .principal) {
+            if let trace = model.trace {
+                ScopeChipView(model: model, trace: trace)
+            }
+        }
+        ToolbarItem(placement: .principal) {
             if model.isAnalyzing {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -142,8 +147,6 @@ struct DetailView: View {
     var body: some View {
         if let trace = model.trace {
             VStack(spacing: 0) {
-                ScopeBar(model: model, trace: trace)
-                Divider()
                 switch model.section {
                 case .findings: FindingsView(model: model, trace: trace)
                 case .callTree: CallTreeView(model: model, trace: trace)

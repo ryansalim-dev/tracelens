@@ -21,9 +21,12 @@ enum DebugSnapshots {
         case settings(SettingsTab)
         /// Results History with a scoped Result nested under the imported one.
         case history
+        /// The Scope chip with a time window set (× shown), and its popover.
+        case scopeChip
+        case scopePopover
 
         /// Every shot, in capture order.
-        static let all: [Shot] = [.section(.findings), .findingSelected, .caveats, .section(.callTree), .section(.hangs), .history, .emptyState]
+        static let all: [Shot] = [.section(.findings), .findingSelected, .caveats, .section(.callTree), .section(.hangs), .history, .scopeChip, .scopePopover, .emptyState]
             + SettingsTab.allCases.map(Shot.settings)
 
         /// The PNG name stem; `--snapshot-only` matches it or its group (`settings` matches `settings-modules`).
@@ -35,6 +38,8 @@ enum DebugSnapshots {
             case .emptyState: "empty"
             case .history: "history"
             case .settings(let tab): "settings-\(tab.rawValue)"
+            case .scopeChip: "scope-chip"
+            case .scopePopover: "scope-popover"
             }
         }
     }
@@ -87,6 +92,7 @@ enum DebugSnapshots {
         switch shot {
         case .section(let section):
             settingsWindow?.close()
+            popoverWindow.orderOut(nil)
             model.trace = opened.trace
             model.openRecord = opened.record
             model.section = section
@@ -124,13 +130,39 @@ enum DebugSnapshots {
             presentedCaveat = "Unsymbolicated"
             mainWindow.makeKeyAndOrderFront(nil)
             return mainWindow
+        case .scopeChip:
+            settingsWindow?.close()
+            // Show the chip as a scoped Result would (5.2–9.0s) without running a second analysis.
+            model.trace = opened.trace.map { trace in
+                var scoped = trace
+                scoped.scope.timeStartNs = 5_200_000_000
+                scoped.scope.timeEndNs = 9_000_000_000
+                return scoped
+            }
+            model.openRecord = opened.record
+            model.section = .findings
+            mainWindow.makeKeyAndOrderFront(nil)
+            return mainWindow
+        case .scopePopover:
+            settingsWindow?.close()
+            guard let trace = model.trace else { return nil }
+            // Popovers aren't part of the window, so host the popover's content in its own window.
+            let host = NSHostingView(rootView: ScopePopover(model: model, trace: trace)
+                .background(Color(nsColor: .windowBackgroundColor)))
+            host.frame.size = host.fittingSize
+            popoverWindow.contentView = host
+            popoverWindow.setContentSize(host.fittingSize)
+            popoverWindow.orderFront(nil)
+            return popoverWindow
         case .emptyState:
+            popoverWindow.orderOut(nil)
             settingsWindow?.close()
             model.trace = nil
             model.openRecord = nil
             mainWindow.makeKeyAndOrderFront(nil)
             return mainWindow
         case .settings(let tab):
+            popoverWindow.orderOut(nil)
             model.settingsTab = tab
             openSettings()
             try? await Task.sleep(for: .milliseconds(500))
@@ -146,6 +178,14 @@ enum DebugSnapshots {
         AnalysisBanner(kind: .info, message: "Not analyzed yet: SwiftUI."),
         AnalysisBanner(kind: .info, message: "Recorded on a simulator: timings run on Mac hardware and Animation Hitches are unavailable. Confirm on a device before shipping."),
     ]
+
+    @MainActor
+    private static let popoverWindow: NSWindow = {
+        let window = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 380, height: 200),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        return window
+    }()
 
     @MainActor
     private static var settingsWindow: NSWindow? {
