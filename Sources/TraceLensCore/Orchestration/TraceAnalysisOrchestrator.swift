@@ -57,14 +57,20 @@ public actor TraceAnalysisOrchestrator {
         _ request: AnalysisRequest,
         progress: (@Sendable (AnalysisProgress) -> Void)? = nil
     ) async throws -> (record: TraceResultRecord?, trace: AnalyzedTrace) {
-        var trace = request.traceURL
         var symbolicated = false
-        if let dsym = request.dsym, let store {
+        var analyzed = try await analyze(traceURL: request.traceURL, label: request.label, scope: request.scope, progress: progress)
+        // Symbolicate only when app frames are actually missing names: running
+        // `xctrace symbolicate` on a trace whose app frames are already named (local
+        // simulator builds) leaves them as raw addresses in Xcode 27.2.
+        if let dsym = request.dsym, let store, analyzed.metrics.appFrameSymbolicationRatio < 0.85 {
             progress?(AnalysisProgress(step: "Symbolicating with dSYM", fraction: 0.05))
-            trace = try await SymbolicationService(extractor: extractor, paths: store.paths).symbolicate(trace: trace, dsym: dsym)
-            symbolicated = true
+            let copy = try await SymbolicationService(extractor: extractor, paths: store.paths).symbolicate(trace: request.traceURL, dsym: dsym)
+            let retried = try await analyze(traceURL: copy, originalURL: request.traceURL, label: request.label, scope: request.scope, progress: progress)
+            if retried.metrics.appFrameSymbolicationRatio > analyzed.metrics.appFrameSymbolicationRatio {
+                analyzed = retried
+                symbolicated = true
+            }
         }
-        let analyzed = try await analyze(traceURL: trace, originalURL: request.traceURL, label: request.label, scope: request.scope, progress: progress)
         guard let store else { return (nil, analyzed) }
         let key = SharedResultStore.cacheKey(traceURL: request.traceURL, scope: analyzed.scope, symbolicated: symbolicated)
         if !request.force, let existing = try await store.record(cacheKey: key), let digest = try await store.digest(existing.resultID) {
@@ -219,7 +225,7 @@ public actor TraceAnalysisOrchestrator {
             banners.insert(AnalysisBanner(kind: .unsymbolicated, message: "\(Formatting.percent((1 - symbolication.appRatio) * 100)) of app frames are unsymbolicated\(names.isEmpty ? "" : " (\(names))"). Attach a matching dSYM to see function names."), at: 0)
         }
         if tree != nil, symbolication.overallRatio < 0.5 {
-            banners.append(AnalysisBanner(kind: .info, message: "Most system frames are unsymbolicated (\(Formatting.percent((1 - symbolication.overallRatio) * 100)) of samples). On the simulator this happens when the SwiftUI instrument is recorded together with Time Profiler; findings rely on app frames only."))
+            banners.append(AnalysisBanner(kind: .info, message: "Most system frames are unsymbolicated (\(Formatting.percent((1 - symbolication.overallRatio) * 100)) of samples). On the simulator this happens when the SwiftUI instrument is recorded with Time Profiler, and can also happen on a newly created simulator. Findings rely on app frames only."))
         }
         if info?.isSimulator == true {
             banners.append(AnalysisBanner(kind: .info, message: "Recorded on a simulator: timings run on Mac hardware and Animation Hitches are unavailable. Confirm on a device before shipping."))
