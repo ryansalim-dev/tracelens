@@ -1,0 +1,21 @@
+{
+  "devices" : {
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4" : [
+
+    ],
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-2" : [
+      {
+        "dataPath" : "\/Users\/alex\/Library\/Developer\/CoreSimulator\/Devices\/3562C02C-2131-4D79-923E-7815220B2A23\/data",
+        "dataPathSize" : 605573120,
+        "logPath" : "\/Users\/alex\/Library\/Logs\/CoreSimulator\/3562C02C-2131-4D79-923E-7815220B2A23",
+        "udid" : "3562C02C-2131-4D79-923E-7815220B2A23",
+        "lastUsedAt" : "2026-12-18T06:22:25Z",
+        "isAvailable" : true,
+        "logPathSize" : 249856,
+        "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro",
+        "state" : "Booted",
+        "name" : "TraceLens-Discovery-tmp"
+      }
+    ]
+  }
+}
