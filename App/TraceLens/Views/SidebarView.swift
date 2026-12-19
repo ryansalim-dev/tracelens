@@ -3,6 +3,7 @@ import TraceLensCore
 
 struct SidebarView: View {
     let model: WorkspaceModel
+    @State private var expandedParents: Set<String> = []
 
     var body: some View {
         List(selection: sectionBinding) {
@@ -14,20 +15,59 @@ struct SidebarView: View {
                 }
             }
             Section("Results History") {
-                ForEach(model.results) { record in
-                    ResultRow(record: record, isOpen: record.resultID == model.openRecord?.resultID)
-                        .contentShape(Rectangle())
-                        .onTapGesture { Task { await model.open(resultID: record.resultID) } }
-                        .contextMenu { ResultContextMenu(model: model, record: record) }
+                ForEach(ResultsHistory.groups(from: model.results)) { group in
+                    Text(group.title)
+                        .font(Typography.sectionLabel)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .padding(.top, Spacing.xs)
+                    ForEach(group.entries) { entry in
+                        if entry.children.isEmpty {
+                            resultRow(entry.record, title: entry.record.label)
+                        } else {
+                            DisclosureGroup(isExpanded: expansion(for: entry.record.resultID)) {
+                                ForEach(entry.children) { child in
+                                    resultRow(child, title: ResultsHistory.childTitle(for: child))
+                                }
+                            } label: {
+                                resultRow(entry.record, title: entry.record.label)
+                            }
+                        }
+                    }
                 }
                 if model.results.isEmpty {
                     Text("Imported and recorded traces appear here.")
-                        .font(.callout)
+                        .font(Typography.callout)
                         .foregroundStyle(.secondary)
                 }
             }
         }
         .listStyle(.sidebar)
+        // Results refresh after the new Result opens, so watch both.
+        .onChange(of: [model.openRecord?.resultID] + model.results.map(\.resultID), initial: true) {
+            expandParent(of: model.openRecord?.resultID)
+        }
+    }
+
+    private func resultRow(_ record: TraceResultRecord, title: String) -> some View {
+        ResultRow(record: record, title: title, isOpen: record.resultID == model.openRecord?.resultID)
+            .contentShape(Rectangle())
+            .onTapGesture { Task { await model.open(resultID: record.resultID) } }
+            .contextMenu { ResultContextMenu(model: model, record: record) }
+    }
+
+    private func expansion(for parentID: String) -> Binding<Bool> {
+        Binding(get: { expandedParents.contains(parentID) },
+                set: { if $0 { expandedParents.insert(parentID) } else { expandedParents.remove(parentID) } })
+    }
+
+    /// Opening a scoped Result (e.g. after re-scoping) reveals it under its whole-trace Result.
+    private func expandParent(of resultID: String?) {
+        guard let resultID else { return }
+        for entry in ResultsHistory.groups(from: model.results).flatMap(\.entries)
+        where entry.children.contains(where: { $0.resultID == resultID }) {
+            expandedParents.insert(entry.record.resultID)
+        }
     }
 
     private var sectionBinding: Binding<WorkspaceSection?> {
@@ -63,17 +103,18 @@ private struct SectionRow: View {
 
 private struct ResultRow: View {
     let record: TraceResultRecord
+    let title: String
     let isOpen: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Spacing.s) {
             VerdictDot(level: record.healthLevel)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(record.label)
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(title)
                     .fontWeight(isOpen ? .semibold : .regular)
                     .lineLimit(1)
                 Text(subtitle)
-                    .font(.caption)
+                    .font(Typography.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -81,11 +122,9 @@ private struct ResultRow: View {
         .help("\(record.resultID): \(record.verdictSummary)")
     }
 
-    /// "Flow: checkout · process · when"; Results without a Flow (imported or unnamed) leave it out.
+    /// "process · when"; the Flow is the group header above the row.
     private var subtitle: String {
-        let flow = record.flowLabel.map { "Flow: \($0)" }
-        return [flow, record.processName ?? "–", record.createdAt.formatted(.relative(presentation: .named))]
-            .compactMap { $0 }.joined(separator: " · ")
+        "\(record.processName ?? "–") · \(record.createdAt.formatted(.relative(presentation: .named)))"
     }
 }
 

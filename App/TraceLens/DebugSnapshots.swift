@@ -15,9 +15,11 @@ enum DebugSnapshots {
         case section(WorkspaceSection)
         case emptyState
         case settings(SettingsTab)
+        /// Results History with a scoped Result nested under the imported one.
+        case history
 
         /// Every shot, in capture order.
-        static let all: [Shot] = [.section(.findings), .section(.callTree), .section(.hangs), .emptyState]
+        static let all: [Shot] = [.section(.findings), .section(.callTree), .section(.hangs), .history, .emptyState]
             + SettingsTab.allCases.map(Shot.settings)
 
         /// The PNG name stem; `--snapshot-only` matches it or its group (`settings` matches `settings-modules`).
@@ -25,6 +27,7 @@ enum DebugSnapshots {
             switch self {
             case .section(let section): section.rawValue
             case .emptyState: "empty"
+            case .history: "history"
             case .settings(let tab): "settings-\(tab.rawValue)"
             }
         }
@@ -75,6 +78,16 @@ enum DebugSnapshots {
             model.openRecord = opened.record
             model.section = section
             if section == .hangs { model.selectedHangID = model.trace?.hangs.first?.id }
+            mainWindow.makeKeyAndOrderFront(nil)
+            return mainWindow
+        case .history:
+            settingsWindow?.close()
+            if !model.results.contains(where: \.scope.hasTimeWindow), let hang = opened.trace?.hangs.first {
+                model.trace = opened.trace
+                model.openRecord = opened.record
+                await model.scope(toHang: hang)
+            }
+            model.section = .findings
             mainWindow.makeKeyAndOrderFront(nil)
             return mainWindow
         case .emptyState:
