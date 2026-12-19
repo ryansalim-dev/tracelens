@@ -1,8 +1,8 @@
 import SwiftUI
 import TraceLensCore
 
-/// Toolbar control: "● Record ▾ (iPhone 17 Pro · HitchyCart)" when idle, a live timer and
-/// Stop button while recording.
+/// Toolbar control: "● Record (HitchyCart · iPhone 17 Pro) ▾" when idle, a live timer and Stop button while
+/// recording. It sits on the toolbar's Liquid Glass; the popover's content sits on solid cards.
 struct RecordButton: View {
     let recorder: RecordingModel
     @State private var showsPopover = false
@@ -12,30 +12,24 @@ struct RecordButton: View {
             switch recorder.phase {
             case .idle:
                 Button { showsPopover = true } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "record.circle").foregroundStyle(.red)
+                    HStack(spacing: Spacing.s - 2) {
+                        Image(systemName: "record.circle.fill")
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, SeverityTone.critical.color)
                         Text("Record")
                         if let target = recorder.selectedTarget {
                             Text(target.summary).foregroundStyle(.secondary).lineLimit(1)
                         }
-                        Image(systemName: "chevron.down").font(.caption2)
+                        Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                     }
                 }
                 .help("Record a new trace")
             case .starting(let step):
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text(step).lineLimit(1)
-                }
-                .padding(.horizontal, 8)
+                ToolbarProgress(text: step)
             case .recording(let recording):
                 LiveRecordingButton(recording: recording) { Task { await recorder.stop() } }
             case .stopping:
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text("Finalizing trace…")
-                }
-                .padding(.horizontal, 8)
+                ToolbarProgress(text: "Finalizing trace…")
             }
         }
         .popover(isPresented: $showsPopover, arrowEdge: .bottom) {
@@ -53,33 +47,48 @@ struct RecordButton: View {
     }
 }
 
+/// A spinner and a short step, shown in the toolbar while a recording starts or finalizes.
+private struct ToolbarProgress: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: Spacing.s - 2) {
+            ProgressView().controlSize(.small)
+            Text(text).lineLimit(1)
+        }
+        .padding(.horizontal, Spacing.s)
+    }
+}
+
+/// The toolbar control while recording: a pulsing dot, the elapsed time, the Flow label and Stop.
+/// A red glass capsule so a running recording is never missed.
 struct LiveRecordingButton: View {
     let recording: ActiveRecording
     let stop: () -> Void
 
     var body: some View {
         Button(action: stop) {
-            HStack(spacing: 6) {
+            HStack(spacing: Spacing.s - 2) {
                 Image(systemName: "circle.fill")
-                    .foregroundStyle(.red)
+                    .font(.system(size: 8))
                     .symbolEffect(.pulse, options: .repeating)
                 TimelineView(.periodic(from: recording.startedAt, by: 1)) { context in
-                    Text(Self.elapsed(from: recording.startedAt, to: context.date))
+                    Text(RecordingClock.elapsed(from: recording.startedAt, to: context.date))
                         .monospacedDigit()
+                        .fontWeight(.semibold)
                 }
-                Text(recording.label).lineLimit(1)
-                Text("Stop").fontWeight(.semibold)
+                Text(recording.label).lineLimit(1).opacity(0.85)
+                Label("Stop", systemImage: "stop.fill")
+                    .fontWeight(.semibold)
             }
         }
+        .buttonStyle(.glassProminent)
+        .tint(SeverityTone.critical.color)
         .help("Stop on \(recording.destinationName) and analyze. Instruments: \(recording.instruments.joined(separator: ", "))")
-    }
-
-    static func elapsed(from start: Date, to now: Date) -> String {
-        let seconds = max(0, Int(now.timeIntervalSince(start)))
-        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
 }
 
+/// "New Recording": choose a Target, Flow label, Pillars preset and time limit, then start.
 struct RecordPopover: View {
     @Bindable var recorder: RecordingModel
     let dismiss: () -> Void
@@ -87,135 +96,218 @@ struct RecordPopover: View {
     var discoversOnAppear = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("New Recording").font(.headline)
-                Spacer()
-                Button {
-                    Task { await recorder.refreshTargets() }
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-                .labelStyle(.iconOnly)
-                .disabled(recorder.isDiscovering)
-            }
+        VStack(alignment: .leading, spacing: Spacing.l) {
+            header
 
             if recorder.isDiscovering && recorder.discovery.targets.isEmpty {
-                HStack { ProgressView().controlSize(.small); Text("Looking for simulators, devices and builds…") }
-                    .foregroundStyle(.secondary)
-            } else if recorder.discovery.targets.isEmpty {
-                EmptyTargetsHint(discovery: recorder.discovery)
-            } else {
-                Form {
-                    Picker("Target", selection: $recorder.selectedTargetID) {
-                        ForEach(recorder.discovery.targets) { target in
-                            TargetRow(target: target).tag(Optional(target.buildID))
-                        }
-                    }
-                    TextField("Flow label", text: $recorder.label, prompt: Text("e.g. Checkout Flow"))
-                    Picker("Pillars", selection: $recorder.preset) {
-                        ForEach(RecordingPreset.allCases) { Text($0.displayName).tag($0) }
-                    }
-                    Picker("Time limit", selection: $recorder.timeLimitSeconds) {
-                        Text("None (stop manually)").tag(Int?.none)
-                        ForEach([15, 30, 60, 120], id: \.self) { Text("\($0) s").tag(Optional($0)) }
-                    }
-                    if let pid = recorder.selectedTarget?.runningPID {
-                        Toggle("Attach to running app (pid \(pid))", isOn: $recorder.attachIfRunning)
-                    }
+                HStack(spacing: Spacing.s) {
+                    ProgressView().controlSize(.small)
+                    Text("Looking for simulators, devices and builds…")
                 }
-                .formStyle(.columns)
-
+                .font(Typography.callout)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .cardSurface(padding: Spacing.m)
+            } else if recorder.discovery.targets.isEmpty {
+                EmptyTargetsCard(hint: EmptyTargetsHint(discovery: recorder.discovery))
+            } else {
+                sessionCard
                 if let target = recorder.selectedTarget {
-                    TargetDetails(target: target, preset: recorder.preset)
+                    TargetDetailsCard(card: TargetCard(target: target, preset: recorder.preset))
                 }
             }
 
             ForEach(recorder.discovery.warnings, id: \.self) { warning in
-                Label(warning, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .font(Typography.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack {
+            HStack(spacing: Spacing.s) {
                 Spacer()
                 Button("Cancel", action: dismiss)
+                    .keyboardShortcut(.cancelAction)
                 Button {
                     dismiss()
                     Task { await recorder.start() }
                 } label: {
                     Label("Start Recording", systemImage: "record.circle")
+                        .fontWeight(.semibold)
                 }
                 .buttonStyle(.glassProminent)
-                .tint(.red)
+                .tint(SeverityTone.critical.color)
                 .keyboardShortcut(.defaultAction)
                 .disabled(recorder.selectedTarget?.destination.isReady != true)
             }
+            .controlSize(.large)
         }
-        .padding(18)
+        .padding(Spacing.l + Spacing.xs)
         .frame(width: 460)
         .task { if discoversOnAppear { await recorder.refreshTargets() } }
     }
-}
 
-private struct TargetRow: View {
-    let target: RecordTarget
+    private var header: some View {
+        HStack(spacing: Spacing.m) {
+            Image(systemName: "record.circle.fill")
+                .font(.system(size: 20))
+                .foregroundStyle(SeverityTone.critical.color)
+                .frame(width: 36, height: 36)
+                .background(SeverityTone.critical.color.opacity(0.15), in: .rect(cornerRadius: Radius.inset))
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text("New Recording").font(Typography.title)
+                Text("Record a flow on a simulator or device while you drive the app.")
+                    .font(Typography.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: Spacing.s)
+            Button {
+                Task { await recorder.refreshTargets() }
+            } label: {
+                Label("Refresh Targets", systemImage: "arrow.clockwise")
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .disabled(recorder.isDiscovering)
+            .help("Look for simulators, devices and builds again")
+        }
+    }
 
-    var body: some View {
-        Text("\(target.build.displayName) · \(target.destination.name)\(target.runningPID != nil ? " (running)" : "")")
+    private var sessionCard: some View {
+        SettingsCard(title: "Session", systemImage: "slider.horizontal.3") {
+            SettingsRow(title: "Target") {
+                Picker("Target", selection: $recorder.selectedTargetID) {
+                    ForEach(recorder.discovery.targets) { target in
+                        Text(TargetCard(target: target, preset: recorder.preset).pickerLabel).tag(Optional(target.buildID))
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            SettingsRow(title: "Flow label") {
+                TextField("Flow label", text: $recorder.label, prompt: Text("e.g. Checkout Flow"))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 220)
+            }
+            SettingsRow(title: "Pillars") {
+                Picker("Pillars", selection: $recorder.preset) {
+                    ForEach(RecordingPreset.allCases) { Text($0.displayName).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            SettingsRow(title: "Time limit") {
+                Picker("Time limit", selection: $recorder.timeLimitSeconds) {
+                    ForEach(TimeLimitOption.all) { Text($0.label).tag($0.seconds) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            if let pid = recorder.selectedTarget?.runningPID {
+                SettingsRow(title: "Attach to running app", subtitle: "pid \(String(pid))") {
+                    Toggle("Attach to running app (pid \(String(pid)))", isOn: $recorder.attachIfRunning)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
+            }
+        }
     }
 }
 
-private struct TargetDetails: View {
-    let target: RecordTarget
-    let preset: RecordingPreset
+/// The selected Target's build, app, destination and dSYM, the instruments its preset leaves out, and a
+/// warning when the destination can't record yet.
+private struct TargetDetailsCard: View {
+    let card: TargetCard
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            detail("Build id", target.buildID)
-            detail("App", "\(target.build.bundleID) · \(target.build.configuration)")
-            detail("Built", target.build.modifiedAt.formatted(.relative(presentation: .named)))
-            detail("Destination", "\(target.destination.displayName)\(target.destination.isSimulator ? " · Simulator" : "")")
-            detail("dSYM", target.build.dsymPath.map { URL(fileURLWithPath: $0).lastPathComponent + " (linked automatically)" } ?? "none found next to the app")
-            ForEach(RecordingPlan.make(preset: preset, simulator: target.destination.isSimulator, available: nil).notes, id: \.self) { note in
-                Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            Label("TARGET", systemImage: "iphone")
+                .font(Typography.sectionLabel)
+                .tracking(0.4)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, Spacing.xs)
+            VStack(alignment: .leading, spacing: Spacing.xs + 2) {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Spacing.m, verticalSpacing: Spacing.xs + 2) {
+                    ForEach(card.rows, id: \.title) { row in
+                        detailRow(row.title, row.value)
+                    }
+                    detailRow("Built", card.builtAt.formatted(.relative(presentation: .named)))
+                }
+                if !card.notes.isEmpty || card.warning != nil {
+                    Divider().padding(.vertical, Spacing.xxs)
+                }
+                ForEach(card.notes, id: \.self) { note in
+                    Label(note, systemImage: "info.circle")
+                        .font(Typography.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let warning = card.warning {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                        .font(Typography.callout.weight(.medium))
+                        .foregroundStyle(SeverityTone.severe.color)
+                }
             }
-            if target.destination.developerModeEnabled == false {
-                Label("Developer Mode is off on this device.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-            } else if target.destination.state == .offline {
-                Label("This device is offline. Connect and unlock it.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cardSurface(padding: Spacing.m)
+        }
+    }
+
+    private func detailRow(_ title: String, _ value: String) -> some View {
+        GridRow {
+            Text(title)
+                .font(Typography.caption)
+                .foregroundStyle(.secondary)
+                .gridColumnAlignment(.leading)
+            Text(value)
+                .font(title == "Build id" ? Typography.codeCaption : Typography.callout)
+                .textSelection(.enabled)
+                .lineLimit(2)
+        }
+    }
+}
+
+/// Shown when discovery found no Target: why, and a checklist of what a recordable Target needs.
+private struct EmptyTargetsCard: View {
+    let hint: EmptyTargetsHint
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            HStack(alignment: .top, spacing: Spacing.m) {
+                Image(systemName: "iphone.slash")
+                    .font(.system(size: 18))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 32)
+                    .background(.quaternary, in: .rect(cornerRadius: Radius.inset))
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text(hint.title).font(Typography.headline)
+                    Text(hint.message)
+                        .font(Typography.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: Spacing.s) {
+                ForEach(Array(hint.steps.enumerated()), id: \.offset) { index, step in
+                    stepRow(step, number: index + 1, isNext: index == hint.nextStepIndex)
+                }
             }
         }
-        .font(.callout)
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: .rect(cornerRadius: Radius.inset))
+        .cardSurface(padding: Spacing.l)
     }
 
-    private func detail(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title).foregroundStyle(.secondary).frame(width: 84, alignment: .leading)
-            Text(value).textSelection(.enabled).lineLimit(2)
+    private func stepRow(_ step: EmptyTargetsHint.Step, number: Int, isNext: Bool) -> some View {
+        HStack(spacing: Spacing.s) {
+            Image(systemName: step.isDone ? "checkmark.circle.fill" : (isNext ? "\(number).circle.fill" : "\(number).circle"))
+                .font(.system(size: 15))
+                .foregroundStyle(step.isDone ? SeverityTone.positive.color : (isNext ? Color.accentColor : Color.secondary))
+            Text(step.title)
+                .font(Typography.callout.weight(isNext ? .semibold : .regular))
+                .foregroundStyle(step.isDone || isNext ? .primary : .secondary)
         }
-    }
-}
-
-private struct EmptyTargetsHint: View {
-    let discovery: DiscoveryResult
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Nothing to record yet").font(.callout.weight(.semibold))
-            Text(hint).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var hint: String {
-        if discovery.destinations.isEmpty {
-            return "Boot a simulator or connect a device with Developer Mode on, then refresh."
-        }
-        if discovery.builds.isEmpty {
-            return "Build your app in Xcode first. TraceLens looks for recent builds in DerivedData."
-        }
-        return "None of the recent builds match a booted simulator or a connected device (simulator builds need a simulator, device builds need a device)."
     }
 }

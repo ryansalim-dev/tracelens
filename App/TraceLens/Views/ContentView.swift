@@ -87,14 +87,15 @@ struct ContentView: View {
     }
 }
 
+/// The main window's toolbar, on Liquid Glass: Record and Import on the leading edge, the Scope chip and
+/// analysis progress in the centre, Copy for AI and Settings on the trailing edge.
 struct WorkspaceToolbar: ToolbarContent {
     let model: WorkspaceModel
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
+        // One glass group for starting a trace: record a new one or import one.
+        ToolbarItemGroup(placement: .navigation) {
             RecordButton(recorder: model.recorder)
-        }
-        ToolbarItem(placement: .navigation) {
             Button {
                 ImportPanel.present(model: model)
             } label: {
@@ -102,21 +103,26 @@ struct WorkspaceToolbar: ToolbarContent {
             }
             .help("Import an Instruments .trace file (⌘O)")
         }
-        ToolbarItem(placement: .principal) {
-            if let trace = model.trace {
+
+        // Scope chip (#22), then analysis progress, share the centre. Each is added only when it has content,
+        // because an empty toolbar item still draws a separator.
+        if let trace = model.trace {
+            ToolbarItem(placement: .principal) {
                 ScopeChipView(model: model, trace: trace)
             }
         }
-        ToolbarItem(placement: .principal) {
-            if model.isAnalyzing {
-                HStack(spacing: 8) {
+
+        if model.isAnalyzing {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: Spacing.s) {
                     ProgressView().controlSize(.small)
-                    Text(model.progressMessage).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    Text(model.progressMessage).font(Typography.callout).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .frame(minWidth: 260)
             }
         }
-        ToolbarItemGroup(placement: .primaryAction) {
+
+        ToolbarItem(placement: .primaryAction) {
             Menu {
                 ForEach(ExportOptions.Detail.allCases, id: \.self) { detail in
                     Button("Copy \(detail.rawValue.capitalized) Report (~\(detail.tokenBudget / 1000)k tokens)") {
@@ -128,15 +134,21 @@ struct WorkspaceToolbar: ToolbarContent {
                 Button("Save trace-digest.json…") { model.saveExport(markdown: false) }
             } label: {
                 Label("Copy for AI", systemImage: "sparkles")
+                    .labelStyle(.titleAndIcon)
             } primaryAction: {
                 model.copyAIBundle(detail: model.settings.export.detail)
             }
             .disabled(model.trace == nil)
             .help("Copy a token-budgeted report for a coding agent")
+        }
 
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+
+        ToolbarItem(placement: .primaryAction) {
             SettingsLink {
                 Label("Settings", systemImage: "gearshape")
             }
+            .help("Settings (⌘,)")
         }
     }
 }
