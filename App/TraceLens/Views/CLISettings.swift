@@ -46,72 +46,80 @@ struct CLISettings: View {
     @State private var model = CLIInstallModel()
 
     var body: some View {
-        Form {
-            Section {
+        SettingsPage {
+            SettingsCard(title: "Install", systemImage: "terminal",
+                         footer: "Links point into this copy of TraceLens, so the CLI and skill update with the app. No admin rights needed.") {
                 if let status = model.status {
                     LinkRow(title: "tracelens command", link: "~/.local/bin/tracelens", state: status.cli)
                     LinkRow(title: "Agent skill", link: "~/.claude/skills/tracelens", state: status.skill)
                 } else {
                     ProgressView().controlSize(.small)
                 }
-            } header: {
-                Text("Install")
-            } footer: {
-                Text("Links point into this copy of TraceLens, so the CLI and skill update with the app. No admin rights needed.")
             }
 
             if model.status?.appIsTranslocated == true {
-                Section {
-                    Label {
-                        Text("macOS is running this copy of TraceLens from a temporary location. Move TraceLens to your Applications folder and open it again before installing, or the links will break.")
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
-                    }
+                WarningCard {
+                    Text("macOS is running this copy of TraceLens from a temporary location. Move TraceLens to your Applications folder and open it again before installing, or the links will break.")
                 }
             }
 
             if let status = model.status, !status.binFolderOnPath {
-                Section {
-                    Label {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("~/.local/bin isn't on your PATH, so a new terminal won't find tracelens.")
-                            Text("Add this line to your shell profile (e.g. ~/.zshrc), then open a new terminal:")
-                                .foregroundStyle(.secondary)
-                            HStack {
-                                Text(Self.pathLine).font(.system(.body, design: .monospaced)).textSelection(.enabled)
-                                Spacer()
-                                Button("Copy") {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(Self.pathLine, forType: .string)
-                                }
-                                .controlSize(.small)
+                WarningCard {
+                    VStack(alignment: .leading, spacing: Spacing.s) {
+                        Text("~/.local/bin isn't on your PATH, so a new terminal won't find tracelens.")
+                        Text("Add this line to your shell profile (e.g. ~/.zshrc), then open a new terminal:")
+                            .foregroundStyle(.secondary)
+                        HStack {
+                            Text(Self.pathLine).font(Typography.code).textSelection(.enabled)
+                            Spacer()
+                            Button("Copy") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(Self.pathLine, forType: .string)
                             }
+                            .controlSize(.small)
                         }
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                        .padding(Spacing.s)
+                        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: Radius.inset))
                     }
                 }
             }
 
-            Section {
+            VStack(alignment: .leading, spacing: Spacing.s) {
                 HStack {
+                    Spacer()
+                    Button("Check Again") { Task { await model.refresh() } }
                     Button(model.status?.cli == .notInstalled ? "Install" : "Re-install") {
                         model.install()
                     }
+                    .keyboardShortcut(.defaultAction)
                     .disabled(model.status == nil || model.status?.appIsTranslocated == true || model.isWorking)
-                    Button("Check Again") { Task { await model.refresh() } }
-                    Spacer()
                 }
                 if let error = model.errorMessage {
-                    Text(error).foregroundStyle(.red)
+                    Label(error, systemImage: "xmark.octagon.fill")
+                        .font(Typography.callout)
+                        .foregroundStyle(SeverityTone.critical.color)
                 }
             }
         }
-        .formStyle(.grouped)
         .task { await model.refresh() }
     }
 
     static let pathLine = #"export PATH="$HOME/.local/bin:$PATH""#
+}
+
+/// A warning on a card, tinted with the Warning tone.
+private struct WarningCard<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Label {
+            content.font(Typography.callout).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(SeverityTone.warning.color)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface(padding: Spacing.m)
+    }
 }
 
 private struct LinkRow: View {
@@ -120,34 +128,12 @@ private struct LinkRow: View {
     let state: CLIInstaller.LinkState
 
     var body: some View {
-        LabeledContent {
-            Label(summary, systemImage: symbol)
-                .foregroundStyle(color)
-                .help(detail ?? summary)
-        } label: {
-            Text(title)
-            Text(detail ?? link).lineLimit(1).truncationMode(.middle)
-        }
-    }
-
-    private var summary: String {
-        switch state {
-        case .notInstalled: "Not installed"
-        case .installed: "Installed"
-        case .broken: "Broken link"
-        case .differentApp: "Points at a different app"
-        case .occupied: "Blocked by an existing file"
-        case .notBundled: "Not bundled yet"
-        }
-    }
-
-    private var detail: String? {
-        switch state {
-        case .broken(let destination): "\(link) → \(destination) (missing). Re-install to fix."
-        case .differentApp(let destination): "\(link) → \(destination)"
-        case .occupied: "\(link) is a real file; move it away to install."
-        case .notBundled: "This build of TraceLens doesn't include the skill."
-        case .notInstalled, .installed: nil
+        let row = CLILinkPresentation(link: link, state: state)
+        SettingsRow(title: title, subtitle: row.detail) {
+            Label(row.summary, systemImage: symbol)
+                .font(Typography.callout.weight(.medium))
+                .foregroundStyle(row.tone == .info ? Color.secondary : row.tone.color)
+                .help(row.detail)
         }
     }
 
@@ -156,14 +142,6 @@ private struct LinkRow: View {
         case .installed: "checkmark.circle.fill"
         case .notInstalled, .notBundled: "circle.dashed"
         case .broken, .differentApp, .occupied: "exclamationmark.triangle.fill"
-        }
-    }
-
-    private var color: Color {
-        switch state {
-        case .installed: .green
-        case .notInstalled, .notBundled: .secondary
-        case .broken, .differentApp, .occupied: .orange
         }
     }
 }
