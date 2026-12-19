@@ -25,7 +25,7 @@ struct FindingsView: View {
 
 // MARK: - Overview band
 
-/// Verdict with its Caveat chips, then metric tiles. Later slot: timeline strip under the tiles (#21).
+/// Verdict with its Caveat chips, then metric tiles, then the timeline strip.
 struct FindingsOverviewBand: View {
     let model: WorkspaceModel
     let trace: AnalyzedTrace
@@ -38,10 +38,22 @@ struct FindingsOverviewBand: View {
                     MetricTileView(tile: tile)
                 }
             }
-            // Timeline strip slot (#21).
+            let timeline = TimelinePresentation.timeline(for: trace)
+            TimelineStrip(timeline: timeline,
+                          highlighted: TimelinePresentation.highlightedEventIDs(for: selectedFinding, in: timeline)) { hang in
+                model.selectedHangID = hang
+                model.section = .hangs
+            }
         }
         .padding(Spacing.l + 4)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The Finding the detail pane shows: the stored selection, or the top-ranked Finding.
+    private var selectedFinding: RankedFinding? {
+        let id = trace.findings.contains { $0.id == model.selectedFindingID }
+            ? model.selectedFindingID : FindingsPresentation.initialSelection(for: trace)
+        return trace.findings.first { $0.id == id }
     }
 }
 

@@ -15,13 +15,15 @@ enum DebugSnapshots {
         case section(WorkspaceSection)
         /// Findings with one synthetic Caveat of every kind and the unsymbolicated popover open (#20).
         case caveats
+        /// Findings with the second-ranked Finding selected, so the timeline dims incidents it doesn't link.
+        case findingSelected
         case emptyState
         case settings(SettingsTab)
         /// Results History with a scoped Result nested under the imported one.
         case history
 
         /// Every shot, in capture order.
-        static let all: [Shot] = [.section(.findings), .caveats, .section(.callTree), .section(.hangs), .history, .emptyState]
+        static let all: [Shot] = [.section(.findings), .findingSelected, .caveats, .section(.callTree), .section(.hangs), .history, .emptyState]
             + SettingsTab.allCases.map(Shot.settings)
 
         /// The PNG name stem; `--snapshot-only` matches it or its group (`settings` matches `settings-modules`).
@@ -29,6 +31,7 @@ enum DebugSnapshots {
             switch self {
             case .section(let section): section.rawValue
             case .caveats: "findings-caveats"
+            case .findingSelected: "findings-selected"
             case .emptyState: "empty"
             case .history: "history"
             case .settings(let tab): "settings-\(tab.rawValue)"
@@ -88,6 +91,15 @@ enum DebugSnapshots {
             model.openRecord = opened.record
             model.section = section
             if section == .hangs { model.selectedHangID = model.trace?.hangs.first?.id }
+            model.selectedFindingID = opened.trace.flatMap(FindingsPresentation.initialSelection)
+            mainWindow.makeKeyAndOrderFront(nil)
+            return mainWindow
+        case .findingSelected:
+            settingsWindow?.close()
+            model.trace = opened.trace
+            model.openRecord = opened.record
+            model.section = .findings
+            model.selectedFindingID = opened.trace?.findings.dropFirst().first?.id
             mainWindow.makeKeyAndOrderFront(nil)
             return mainWindow
         case .history:
