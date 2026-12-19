@@ -13,6 +13,29 @@ targets:
     sources: [TraceLens]
     dependencies:
       - package: TraceLensCore
+        product: TraceLensCore
+      # Built so the copy phase below can embed it; the app doesn't link it.
+      - package: TraceLensCore
+        product: tracelens
+        link: false
+    postBuildScripts:
+      # The CLI goes in Contents/Helpers (a `tracelens` in Contents/MacOS would clash with `TraceLens`
+      # on case-insensitive volumes). The Settings installer links ~/.local/bin/tracelens here.
+      # Contents/Resources/skill/tracelens is reserved for the bundled agent skill.
+      - name: Embed tracelens CLI
+        basedOnDependencyAnalysis: true
+        inputFiles:
+          - $(BUILT_PRODUCTS_DIR)/tracelens
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/tracelens
+        script: |
+          set -euo pipefail
+          helpers="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers"
+          mkdir -p "$helpers"
+          ditto "${BUILT_PRODUCTS_DIR}/tracelens" "$helpers/tracelens"
+          if [ "${CODE_SIGNING_ALLOWED:-YES}" = "YES" ]; then
+            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$helpers/tracelens"
+          fi
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.tracelens.TraceLens
