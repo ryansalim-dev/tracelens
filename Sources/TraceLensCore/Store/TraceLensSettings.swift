@@ -28,6 +28,20 @@ public struct TraceLensSettings: Sendable, Codable, Hashable {
         guard let name, let root = repoRoots[name] else { return nil }
         return RepoSourceResolver(repoRoot: URL(fileURLWithPath: root, isDirectory: true))
     }
+
+    /// The engine that builds a Result's Agent Prompts, AI Export and digest, with the export
+    /// options and the Source Root saved for the Result's process. The app and the CLI both use it,
+    /// so their output matches.
+    public func exportEngine(for trace: AnalyzedTrace) -> PromptAndExportEngine {
+        PromptAndExportEngine(options: export, repoResolver: repoResolver(forProcess: trace.processName))
+    }
+}
+
+extension AnalyzedTrace {
+    /// The recorded process's name, as Source Roots are keyed in settings.
+    public var processName: String? {
+        scope.processTitle.map { ProcessTrack(title: $0).name }
+    }
 }
 
 extension StorePaths {
