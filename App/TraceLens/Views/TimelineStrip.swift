@@ -4,13 +4,17 @@ import TraceLensCore
 /// Every Hang and Hitch on the trace's time axis, coloured by severity, Hangs taller than Hitches.
 /// Bars linked to the selected Finding are drawn at full strength and the rest dimmed.
 /// Positions come from `Timeline.fraction(atSeconds:)`; `Timeline.seconds(atFraction:)` maps a point back to a time.
+/// Dragging across the track draws a live selection and, on release, scopes to it; a click on a Hang still opens it.
 struct TimelineStrip: View {
     let timeline: Timeline
     let highlighted: Set<TimelineEvent.ID>
     /// Called with the Hang a click opens.
     let openHang: (HangIncident.ID) -> Void
+    /// Called on release with the dragged time window, in seconds from the whole-trace start.
+    let scopeTo: (ClosedRange<Double>) -> Void
 
     @State private var hovered: TimelineEvent?
+    @State private var selection: TimelineSelection?
 
     static let trackHeight: CGFloat = 44
     private static let hangHeight: CGFloat = trackHeight - Spacing.m
@@ -22,7 +26,11 @@ struct TimelineStrip: View {
             HStack(spacing: Spacing.s) {
                 Text("TIMELINE").font(Typography.sectionLabel).foregroundStyle(.secondary)
                 Spacer(minLength: Spacing.s)
-                if let hovered {
+                if let selection {
+                    Text(selection.window == nil ? "Drag wider to scope" : "Scope to \(selection.label)")
+                        .font(Typography.caption.monospacedDigit())
+                        .foregroundStyle(.primary)
+                } else if let hovered {
                     Text(hovered.hoverText)
                         .font(Typography.caption.monospacedDigit())
                         .foregroundStyle(.primary)
@@ -50,9 +58,33 @@ struct TimelineStrip: View {
                 ForEach(timeline.events) { event in
                     bar(for: event, width: geometry.size.width)
                 }
+                if let selection {
+                    selectionOverlay(selection, width: geometry.size.width)
+                }
             }
+            .contentShape(.rect)
+            // Minimum distance keeps a click a click, so the Hang bars' taps still open the Hang.
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 4)
+                    .onChanged { drag in
+                        guard geometry.size.width > 0 else { return }
+                        selection = timeline.selection(fromFraction: drag.startLocation.x / geometry.size.width,
+                                                       toFraction: drag.location.x / geometry.size.width)
+                    }
+                    .onEnded { _ in
+                        if let window = selection?.window { scopeTo(window) }
+                        selection = nil
+                    }
+            )
         }
         .frame(height: Self.trackHeight)
+        #if DEBUG
+        .onAppear {
+            if let drag = DebugSnapshots.presentedTimelineDrag {
+                selection = timeline.selection(fromFraction: drag.lowerBound, toFraction: drag.upperBound)
+            }
+        }
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Timeline of Hangs and Hitches")
     }
@@ -77,6 +109,16 @@ struct TimelineStrip: View {
             .accessibilityElement()
             .accessibilityLabel(event.hoverText)
             .accessibilityAddTraits(event.hangToOpen != nil ? .isButton : [])
+    }
+
+    private func selectionOverlay(_ selection: TimelineSelection, width: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: Radius.badge)
+            .fill(Color.accentColor.opacity(0.18))
+            .strokeBorder(Color.accentColor, lineWidth: 1.5)
+            .frame(width: max(1, width * (selection.endFraction - selection.startFraction)), height: Self.trackHeight)
+            .offset(x: width * selection.startFraction)
+            .allowsHitTesting(false)
+            .accessibilityLabel("Selected \(selection.label)")
     }
 
     private var legend: some View {

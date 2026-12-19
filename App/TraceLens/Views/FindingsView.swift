@@ -43,6 +43,8 @@ struct FindingsOverviewBand: View {
                           highlighted: TimelinePresentation.highlightedEventIDs(for: selectedFinding, in: timeline)) { hang in
                 model.selectedHangID = hang
                 model.section = .hangs
+            } scopeTo: { window in
+                Task { await model.scope(toTimeWindow: window.lowerBound, window.upperBound) }
             }
         }
         .padding(Spacing.l + 4)

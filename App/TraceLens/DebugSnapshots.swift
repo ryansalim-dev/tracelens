@@ -24,9 +24,12 @@ enum DebugSnapshots {
         /// The Scope chip with a time window set (× shown), and its popover.
         case scopeChip
         case scopePopover
+        /// A timeline drag in progress (a simulated selection overlay over 5.2–9.1s), then the Result it re-analyzes to.
+        case timelineDrag
+        case timelineScoped
 
         /// Every shot, in capture order.
-        static let all: [Shot] = [.section(.findings), .findingSelected, .caveats, .section(.callTree), .section(.hangs), .history, .scopeChip, .scopePopover, .emptyState]
+        static let all: [Shot] = [.section(.findings), .findingSelected, .caveats, .section(.callTree), .section(.hangs), .history, .scopeChip, .scopePopover, .timelineDrag, .timelineScoped, .emptyState]
             + SettingsTab.allCases.map(Shot.settings)
 
         /// The PNG name stem; `--snapshot-only` matches it or its group (`settings` matches `settings-modules`).
@@ -40,6 +43,8 @@ enum DebugSnapshots {
             case .settings(let tab): "settings-\(tab.rawValue)"
             case .scopeChip: "scope-chip"
             case .scopePopover: "scope-popover"
+            case .timelineDrag: "timeline-drag"
+            case .timelineScoped: "timeline-scoped"
             }
         }
     }
@@ -51,6 +56,9 @@ enum DebugSnapshots {
 
     /// The Caveat chip whose popover opens as soon as it appears, during the `caveats` shot.
     @MainActor static var presentedCaveat: String?
+
+    /// The axis fractions the timeline shows as an in-progress drag selection, during the `timelineDrag` shot.
+    @MainActor static var presentedTimelineDrag: ClosedRange<Double>?
 
     @MainActor
     static func runIfRequested(model: WorkspaceModel, openSettings: @escaping @MainActor () -> Void) async {
@@ -75,6 +83,7 @@ enum DebugSnapshots {
                     capture(popover, to: dir.appendingPathComponent(request.fileName(for: "caveat-popover", appearance: appearance)))
                 }
                 presentedCaveat = nil
+                presentedTimelineDrag = nil
                 if let target {
                     capture(target, to: dir.appendingPathComponent(request.fileName(for: shot.name, appearance: appearance)))
                 } else {
@@ -154,6 +163,34 @@ enum DebugSnapshots {
             popoverWindow.setContentSize(host.fittingSize)
             popoverWindow.orderFront(nil)
             return popoverWindow
+        case .timelineDrag:
+            settingsWindow?.close()
+            popoverWindow.orderOut(nil)
+            // Re-create the Findings page so the strip picks up the simulated selection on appear.
+            model.trace = nil
+            try? await Task.sleep(for: .milliseconds(200))
+            presentedTimelineDrag = 0.2...0.35
+            model.trace = opened.trace
+            model.openRecord = opened.record
+            model.section = .findings
+            mainWindow.makeKeyAndOrderFront(nil)
+            return mainWindow
+        case .timelineScoped:
+            settingsWindow?.close()
+            popoverWindow.orderOut(nil)
+            // What releasing that drag does: the real scoped re-analysis, then the chip shows the range and ×.
+            // Re-create the page so the previous shot's simulated selection is gone, as it is after a real release.
+            model.trace = nil
+            try? await Task.sleep(for: .milliseconds(200))
+            model.trace = opened.trace
+            model.openRecord = opened.record
+            model.section = .findings
+            if let trace = opened.trace {
+                let window = TimelinePresentation.timeline(for: trace).selection(fromFraction: 0.2, toFraction: 0.35).window
+                if let window { await model.scope(toTimeWindow: window.lowerBound, window.upperBound) }
+            }
+            mainWindow.makeKeyAndOrderFront(nil)
+            return mainWindow
         case .emptyState:
             popoverWindow.orderOut(nil)
             settingsWindow?.close()
