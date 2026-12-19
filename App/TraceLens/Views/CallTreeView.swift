@@ -39,13 +39,30 @@ final class TreeItem: Identifiable, @unchecked Sendable {
     }
 
     private var totalTime: Double { node.totalTimeMs }
+
+    /// Children as the tree shows them, with runs of unsymbolicated siblings folded into one row.
+    var displayRows: [CallTreeDisplayRow<TreeItem>] {
+        CallTreePresentation.displayRows(for: children) { $0.node.tier == .unsymbolicated }
+    }
+
+    /// Id of the collapsed row for the run that starts at `startIndex` among this item's children.
+    func runID(startIndex: Int) -> String { "\(id)#run\(startIndex)" }
 }
 
-/// One visible line of the flattened tree.
+/// One visible line of the flattened tree: a frame, or a collapsed run of unsymbolicated siblings.
 struct TreeLine: Identifiable {
-    let item: TreeItem
+    enum Kind {
+        case frame(TreeItem)
+        case collapsed(CollapsedFrames<TreeItem>, parent: TreeItem)
+    }
+
+    let id: String
+    let kind: Kind
     let isExpanded: Bool
-    var id: String { item.id }
+
+    var item: TreeItem? {
+        if case .frame(let item) = kind { item } else { nil }
+    }
 }
 
 struct CallTreeView: View {
@@ -77,8 +94,8 @@ struct CallTreeView: View {
                             .frame(maxWidth: 220)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .padding(.horizontal, Spacing.m)
+                .padding(.vertical, Spacing.s)
                 Divider()
                 content
             }
@@ -91,7 +108,7 @@ struct CallTreeView: View {
             await rebuild()
         }
         .onChange(of: selection) { _, id in
-            selectedNode = id.flatMap { id in lines.first { $0.id == id } }?.item.node
+            selectedNode = id.flatMap { id in lines.first { $0.id == id } }?.item?.node
         }
         .onChange(of: selectedHotspot) { _, id in
             guard let hotspot = trace.hotspots.first(where: { $0.id == id }) else { return }
@@ -111,8 +128,13 @@ struct CallTreeView: View {
             HotspotTable(hotspots: filteredHotspots, selection: $selectedHotspot)
         } else {
             List(lines, selection: $selection) { line in
-                CallTreeRowView(item: line.item, isExpanded: line.isExpanded) { toggle(line.item) }
-                    .contextMenu { FrameContextMenu(model: model, node: line.item.node) }
+                switch line.kind {
+                case .frame(let item):
+                    CallTreeRowView(item: item, isExpanded: line.isExpanded) { toggle(line.id) }
+                        .contextMenu { FrameContextMenu(model: model, node: item.node) }
+                case .collapsed(let run, let parent):
+                    CollapsedFramesRowView(run: run, depth: parent.depth + 1, isExpanded: line.isExpanded) { toggle(line.id) }
+                }
             }
             .listStyle(.inset)
             .onKeyPress(.rightArrow) { setSelected(expanded: true) }
@@ -134,18 +156,33 @@ struct CallTreeView: View {
             TreeItem(currentMode == .appOnly ? tree.appCodeOnly() : tree)
         }
         root = built
-        expanded = built.heaviestPathIDs()
+        expanded = Self.openingExpansion(of: built)
         selection = nil
         relayout()
     }
 
-    private func toggle(_ item: TreeItem) {
-        if expanded.contains(item.id) { expanded.remove(item.id) } else { expanded.insert(item.id) }
+    /// The heaviest path, plus every collapsed run it passes through, so the path stays visible on open.
+    private static func openingExpansion(of root: TreeItem) -> Set<String> {
+        let path = root.heaviestPathIDs()
+        var ids = path
+        var current: TreeItem? = root
+        while let item = current, path.contains(item.id) {
+            for case .collapsed(let run) in item.displayRows where run.frames.contains(where: { path.contains($0.id) }) {
+                ids.insert(item.runID(startIndex: run.startIndex))
+            }
+            current = item.children.first
+        }
+        return ids
+    }
+
+    private func toggle(_ id: String) {
+        if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) }
         relayout()
     }
 
     private func setSelected(expanded value: Bool) -> KeyPress.Result {
-        guard let id = selection, let line = lines.first(where: { $0.id == id }), !line.item.children.isEmpty else { return .ignored }
+        guard let id = selection, let line = lines.first(where: { $0.id == id }) else { return .ignored }
+        if let item = line.item, item.children.isEmpty { return .ignored }
         if value { expanded.insert(id) } else { expanded.remove(id) }
         relayout()
         return .handled
@@ -154,11 +191,26 @@ struct CallTreeView: View {
     private func relayout() {
         guard let root else { lines = []; return }
         var result: [TreeLine] = []
-        var stack: [TreeItem] = [root]
-        while let item = stack.popLast() {
-            let open = expanded.contains(item.id)
-            result.append(TreeLine(item: item, isExpanded: open))
-            if open { stack.append(contentsOf: item.children.reversed()) }
+        var stack: [TreeLine.Kind] = [.frame(root)]
+        while let kind = stack.popLast() {
+            switch kind {
+            case .frame(let item):
+                let open = expanded.contains(item.id)
+                result.append(TreeLine(id: item.id, kind: kind, isExpanded: open))
+                guard open else { continue }
+                let children: [TreeLine.Kind] = item.displayRows.map { row in
+                    switch row {
+                    case .frame(let child): .frame(child)
+                    case .collapsed(let run): .collapsed(run, parent: item)
+                    }
+                }
+                stack.append(contentsOf: children.reversed())
+            case .collapsed(let run, let parent):
+                let id = parent.runID(startIndex: run.startIndex)
+                let open = expanded.contains(id)
+                result.append(TreeLine(id: id, kind: kind, isExpanded: open))
+                if open { stack.append(contentsOf: run.frames.reversed().map { .frame($0) }) }
+            }
         }
         lines = result
     }
@@ -171,6 +223,53 @@ private struct TreeKey: Hashable {
     let analyzedAt: Date
 }
 
+/// Column widths of the dense table, shared by frame and collapsed rows so they line up.
+private enum CallTreeColumns {
+    static let total: CGFloat = 64
+    static let percent: CGFloat = 44
+    static let selfTime: CGFloat = 56
+    static let indent: CGFloat = 12
+    static let disclosure: CGFloat = 12
+}
+
+/// The time, percent and self-time columns at the start of every row.
+private struct TimeColumns: View {
+    let totalMs: Double
+    let percent: Double
+    let selfMs: Double
+
+    var body: some View {
+        Text(Formatting.ms(totalMs))
+            .font(Typography.codeCaption)
+            .frame(width: CallTreeColumns.total, alignment: .trailing)
+        Text(Formatting.percent(percent))
+            .font(Typography.codeCaption)
+            .foregroundStyle(.secondary)
+            .frame(width: CallTreeColumns.percent, alignment: .trailing)
+        Text(selfMs > 0 ? Formatting.ms(selfMs) : "")
+            .font(Typography.codeCaption)
+            .foregroundStyle(.tertiary)
+            .frame(width: CallTreeColumns.selfTime, alignment: .trailing)
+    }
+}
+
+private struct DisclosureButton: View {
+    let isExpanded: Bool
+    let depth: Int
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            Image(systemName: "chevron.right")
+                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                .font(.caption2.weight(.semibold))
+                .frame(width: CallTreeColumns.disclosure)
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, CGFloat(min(depth, 40)) * CallTreeColumns.indent)
+    }
+}
+
 private struct CallTreeRowView: View {
     let item: TreeItem
     let isExpanded: Bool
@@ -179,42 +278,56 @@ private struct CallTreeRowView: View {
     private var node: CallTreeNode { item.node }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(Formatting.ms(node.totalTimeMs))
-                .font(.caption.monospaced())
-                .frame(width: 64, alignment: .trailing)
-            Text(Formatting.percent(node.totalPercent))
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .trailing)
-            Text(node.selfTimeMs > 0 ? Formatting.ms(node.selfTimeMs) : "")
-                .font(.caption.monospaced())
-                .foregroundStyle(.tertiary)
-                .frame(width: 56, alignment: .trailing)
-            Button(action: toggle) {
-                Image(systemName: "chevron.right")
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .font(.caption2.weight(.semibold))
-                    .frame(width: 12)
-            }
-            .buttonStyle(.plain)
-            .opacity(item.children.isEmpty ? 0 : 1)
-            .padding(.leading, CGFloat(min(item.depth, 40)) * 12)
+        HStack(spacing: Spacing.s) {
+            TimeColumns(totalMs: node.totalTimeMs, percent: node.totalPercent, selfMs: node.selfTimeMs)
+            DisclosureButton(isExpanded: isExpanded, depth: item.depth, toggle: toggle)
+                .opacity(item.children.isEmpty ? 0 : 1)
             TierBadge(tier: node.tier)
                 .opacity(node.moduleName.isEmpty ? 0 : 1)
             Text(node.symbolName)
-                .font(.callout.monospaced())
+                .font(Typography.code)
                 .fontWeight(node.tier == .app ? .semibold : .regular)
                 .foregroundStyle(node.tier == .system || node.tier == .unsymbolicated ? .secondary : .primary)
                 .lineLimit(1)
                 .truncationMode(.middle)
             if !node.moduleName.isEmpty {
                 Text(node.moduleName)
-                    .font(.caption)
+                    .font(Typography.caption)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
             }
         }
+    }
+}
+
+/// "N unsymbolicated frames": a run of unsymbolicated siblings folded into one row; expands to show them.
+private struct CollapsedFramesRowView: View {
+    let run: CollapsedFrames<TreeItem>
+    let depth: Int
+    let isExpanded: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        let nodes = run.map(\.node)
+        HStack(spacing: Spacing.s) {
+            TimeColumns(totalMs: nodes.totalTimeMs, percent: nodes.totalPercent, selfMs: 0)
+            DisclosureButton(isExpanded: isExpanded, depth: depth, toggle: toggle)
+            TierBadge(tier: .unsymbolicated)
+            Text("\(run.count) unsymbolicated frames")
+                .font(Typography.callout)
+                .italic()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            if let module = Set(nodes.frames.map(\.moduleName)).filter({ !$0.isEmpty }).sorted().first {
+                Text(module)
+                    .font(Typography.caption)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+        }
+        .contentShape(.rect)
+        .onTapGesture(count: 2, perform: toggle)
+        .help(isExpanded ? "Collapse these frames" : "Show the \(run.count) hidden frames")
     }
 }
 
@@ -231,14 +344,14 @@ private struct HotspotTable: View {
             TableColumn("Main") { Text($0.mainThreadSelfTimeMs > 0 ? Formatting.ms($0.mainThreadSelfTimeMs) : "–").monospacedDigit() }
                 .width(70)
             TableColumn("Symbol") { h in
-                HStack(spacing: 6) {
+                HStack(spacing: Spacing.s) {
                     TierBadge(tier: h.tier)
-                    Text(h.symbolName).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
+                    Text(h.symbolName).font(Typography.code).lineLimit(1).truncationMode(.middle)
                 }
             }
             TableColumn("Called From (App)") { h in
                 Text(h.topAppCaller.map { Formatting.shortSymbol($0.symbolName) } ?? "")
-                    .font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                    .font(Typography.codeCaption).foregroundStyle(.secondary).lineLimit(1)
             }
             TableColumn("Module") { Text($0.moduleName).foregroundStyle(.secondary) }
                 .width(min: 80, ideal: 140)
@@ -275,15 +388,18 @@ struct FrameInspector: View {
     var body: some View {
         ScrollView {
             if let node {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(node.symbolName)
-                        .font(.callout.monospaced().weight(.semibold))
-                        .textSelection(.enabled)
-                    Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
-                        GridRow { Text("Tier").foregroundStyle(.secondary); Text(node.tier.displayName) }
+                VStack(alignment: .leading, spacing: Spacing.m) {
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                        TierBadge(tier: node.tier)
+                        Text(node.symbolName)
+                            .font(Typography.code.weight(.semibold))
+                            .textSelection(.enabled)
+                    }
+                    Grid(alignment: .leading, horizontalSpacing: Spacing.m, verticalSpacing: Spacing.xs) {
+                        GridRow { Text("Tier").foregroundStyle(.secondary); Text(node.tier.displayName).foregroundStyle(node.tier.color) }
                         GridRow { Text("Module").foregroundStyle(.secondary); Text(node.moduleName.isEmpty ? "–" : node.moduleName) }
-                        GridRow { Text("Total").foregroundStyle(.secondary); Text("\(Formatting.ms(node.totalTimeMs)) (\(Formatting.percent(node.totalPercent)))") }
-                        GridRow { Text("Self").foregroundStyle(.secondary); Text(Formatting.ms(node.selfTimeMs)) }
+                        GridRow { Text("Total").foregroundStyle(.secondary); Text("\(Formatting.ms(node.totalTimeMs)) (\(Formatting.percent(node.totalPercent)))").monospacedDigit() }
+                        GridRow { Text("Self").foregroundStyle(.secondary); Text(Formatting.ms(node.selfTimeMs)).monospacedDigit() }
                         if let thread = node.threadName {
                             GridRow { Text("Thread").foregroundStyle(.secondary); Text(thread) }
                         }
@@ -294,22 +410,26 @@ struct FrameInspector: View {
                             }
                         }
                     }
-                    .font(.callout)
+                    .font(Typography.callout)
                     let terms = SymbolNormalizer.searchTerms(for: node.symbolName)
                     if !terms.isEmpty {
                         Text("Search: " + terms.joined(separator: ", "))
-                            .font(.caption.monospaced())
+                            .font(Typography.codeCaption)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                     }
                     SourceContext(model: model, location: node.sourceLocation)
                 }
-                .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .cardSurface(padding: Spacing.l)
+                .padding(Spacing.m)
             } else {
                 Text("Select a frame to inspect it.")
+                    .font(Typography.callout)
                     .foregroundStyle(.secondary)
-                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .cardSurface(padding: Spacing.l)
+                    .padding(Spacing.m)
             }
         }
     }
@@ -322,12 +442,12 @@ private struct SourceContext: View {
     var body: some View {
         if let location, location.line > 0 {
             if model.hasRepo, let snippet = model.exportEngine.repoResolver?.snippet(for: location, radius: 15) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(snippet.relativePath).font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text(snippet.relativePath).font(Typography.caption).foregroundStyle(.secondary)
                     Text(snippet.markdown)
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(Typography.codeCaption)
                         .textSelection(.enabled)
-                        .padding(8)
+                        .padding(Spacing.s)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(.background.secondary, in: .rect(cornerRadius: Radius.inset))
                 }
