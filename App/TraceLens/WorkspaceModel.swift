@@ -67,6 +67,8 @@ final class WorkspaceModel {
     var selectedHangID: String?
 
     let paths: StorePaths
+    /// The Record bar's state; created once `self` is ready.
+    @ObservationIgnored private(set) var recorder: RecordingModel!
     private var store: SharedResultStore?
     private var orchestrator: TraceAnalysisOrchestrator?
 
@@ -80,6 +82,7 @@ final class WorkspaceModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+        recorder = RecordingModel(paths: paths, workspace: self)
     }
 
     // MARK: - History
@@ -134,6 +137,11 @@ final class WorkspaceModel {
 
     func importTrace(_ url: URL, label: String? = nil) async {
         await analyze(AnalysisRequest(traceURL: url, label: label, source: .imported))
+    }
+
+    /// Analyzes a finished recording, with its build's sibling dSYM attached.
+    func analyzeRecording(_ recording: ActiveRecording) async {
+        await analyze(recording.analysisRequest)
     }
 
     func applyScope() async {

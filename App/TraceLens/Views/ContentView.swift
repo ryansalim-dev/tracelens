@@ -69,6 +69,9 @@ struct WorkspaceToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
+            RecordButton(recorder: model.recorder)
+        }
+        ToolbarItem(placement: .navigation) {
             Button {
                 ImportPanel.present(model: model)
             } label: {

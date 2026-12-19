@@ -11,6 +11,7 @@ struct TraceLensApp: App {
                 .frame(minWidth: 1000, minHeight: 640)
                 .task {
                     await model.refreshResults()
+                    model.recorder.startWatching()
                     // `TraceLens --import /path/to.trace` opens a trace on launch.
                     let args = ProcessInfo.processInfo.arguments
                     if let i = args.firstIndex(of: "--import"), i + 1 < args.count {
