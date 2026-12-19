@@ -106,6 +106,11 @@ extension FindingsPresentation {
         trace.hangs.filter { finding.linkedIncidentIDs.contains($0.id) }.max { $0.durationMs < $1.durationMs }
     }
 
+    /// Help for the "Scope to Hang" button: which Hang it scopes to.
+    public static func scopeHangHelp(for hang: HangIncident) -> String {
+        "Re-analyze only the window around the linked Hang at \(Formatting.seconds(hang.startNs))s"
+    }
+
     /// The Finding selected when a Result opens: the top-ranked one, so the detail pane is never empty.
     public static func initialSelection(for trace: AnalyzedTrace) -> RankedFinding.ID? {
         trace.findings.first?.id

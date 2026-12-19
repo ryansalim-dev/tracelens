@@ -19,6 +19,25 @@ public enum Formatting {
         String(format: "%.\(decimals)f", locale: posix, value)
     }
 
+    /// A time in seconds, to the millisecond by default ("5.899"): the one format for Hang starts and the
+    /// Scope time fields. Scope windows pass `decimals: 1` ("5.2–9.0s") so the chip stays short.
+    public static func seconds(_ nanoseconds: UInt64, decimals: Int = 3) -> String {
+        number(Double(nanoseconds) / 1e9, decimals: decimals)
+    }
+
+    /// Seconds as nanoseconds, rounded to the nearest one and clamped at zero.
+    public static func nanoseconds(fromSeconds seconds: Double) -> UInt64 {
+        UInt64((max(0, seconds) * 1e9).rounded())
+    }
+
+    /// Typed seconds ("5.2", "5,2") as nanoseconds, rounded so "5.2" is exactly 5.2 s; nil for empty, negative
+    /// or non-numeric text.
+    public static func nanoseconds(parsingSeconds text: String) -> UInt64? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard !trimmed.isEmpty, let value = Double(trimmed), value >= 0, value.isFinite else { return nil }
+        return nanoseconds(fromSeconds: value)
+    }
+
     /// Drops `specialized`, `static` and argument-label noise for headlines:
     /// "specialized static FeedMapper.parseCartResponse(_:)" -> "FeedMapper.parseCartResponse(_:)".
     public static func shortSymbol(_ symbol: String) -> String {

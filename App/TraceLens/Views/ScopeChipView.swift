@@ -110,12 +110,12 @@ struct ScopePopover: View {
     }
 
     private func applyTimeWindow() {
-        let seconds = { (text: String) in WorkspaceModel.nanoseconds(text).map { Double($0) / 1e9 } }
-        Task { await model.scope(toTimeWindow: seconds(startText), seconds(endText)) }
+        guard let scope = ScopeTimeWindowEdit.scope(start: startText, end: endText, applyingTo: trace.scope) else { return }
+        Task { await model.apply(scope: scope) }
     }
 
     private func syncFields() {
-        startText = trace.scope.timeStartNs.map(WorkspaceModel.seconds) ?? ""
-        endText = trace.scope.timeEndNs.map(WorkspaceModel.seconds) ?? ""
+        startText = ScopeTimeWindowEdit.fieldText(trace.scope.timeStartNs)
+        endText = ScopeTimeWindowEdit.fieldText(trace.scope.timeEndNs)
     }
 }

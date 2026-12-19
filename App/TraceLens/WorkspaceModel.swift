@@ -154,9 +154,8 @@ final class WorkspaceModel {
     /// whole trace (the same axis hang start times use). Nil leaves that end open.
     func scope(toTimeWindow startSeconds: Double?, _ endSeconds: Double?) async {
         guard var scope = trace?.scope else { return }
-        let ns = { (seconds: Double) in UInt64(max(0, seconds) * 1e9) }
-        scope.timeStartNs = startSeconds.map(ns)
-        scope.timeEndNs = endSeconds.map(ns)
+        scope.timeStartNs = startSeconds.map(Formatting.nanoseconds(fromSeconds:))
+        scope.timeEndNs = endSeconds.map(Formatting.nanoseconds(fromSeconds:))
         if let start = scope.timeStartNs, let end = scope.timeEndNs, end <= start { return }
         await apply(scope: scope)
     }
@@ -281,17 +280,5 @@ final class WorkspaceModel {
         settings.analysis.classification.moduleOverrides[module] = tier
         saveSettings()
         await reanalyze()
-    }
-
-    // MARK: - Helpers
-
-    static func seconds(_ ns: UInt64) -> String {
-        Formatting.number(Double(ns) / 1e9, decimals: 3)
-    }
-
-    static func nanoseconds(_ text: String) -> UInt64? {
-        let trimmed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        guard !trimmed.isEmpty, let value = Double(trimmed), value >= 0 else { return nil }
-        return UInt64(value * 1e9)
     }
 }

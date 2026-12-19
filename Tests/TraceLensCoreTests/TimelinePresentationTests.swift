@@ -132,7 +132,7 @@ extension TimelinePresentationTests {
     @Test func hoverNamesTypeStartAndDuration() async throws {
         let timeline = TimelinePresentation.timeline(for: try await Fixtures.analyzed())
         let details = timeline.events.sorted { $0.startSeconds < $1.startSeconds }.map(\.hoverText)
-        #expect(details == ["Hang at 5.90s · 712ms", "Hang at 8.39s · 686ms", "Microhang at 11.21s · 338ms"])
+        #expect(details == ["Hang at 5.899s · 712ms", "Hang at 8.387s · 686ms", "Microhang at 11.214s · 338ms"])
     }
 
     @Test func onlyHangsOpenInTheHangsView() {
@@ -140,7 +140,7 @@ extension TimelinePresentationTests {
                                   hitches: [hitch("hitch-1", atSeconds: 6, durationMs: 41.7)])
         let events = TimelinePresentation.timeline(for: trace).events
         #expect(events.map(\.hangToOpen) == ["hang-1", nil])
-        #expect(events.last?.hoverText == "Hitch at 6.00s · 42ms")
+        #expect(events.last?.hoverText == "Hitch at 6.000s · 42ms")
     }
 }
 

@@ -318,7 +318,7 @@ private struct CollapsedFramesRowView: View {
                 .italic()
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-            if let module = Set(nodes.frames.map(\.moduleName)).filter({ !$0.isEmpty }).sorted().first {
+            if let module = nodes.moduleName {
                 Text(module)
                     .font(Typography.caption)
                     .foregroundStyle(.tertiary)

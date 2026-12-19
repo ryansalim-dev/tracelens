@@ -74,3 +74,23 @@ struct CallTreeCollapseTests {
         #expect(nodes.totalTimeMs == 25)
     }
 }
+
+extension CallTreeCollapseTests {
+    /// The module shown beside "N unsymbolicated frames": the run's first module by name, ignoring blank ones.
+    @Test func aCollapsedRunNamesItsModule() {
+        func unsymbolicated(_ name: String, module: String) -> CallTreeNode {
+            CallTreeNode(id: name, symbolName: name, moduleName: module, tier: .unsymbolicated,
+                         totalTimeMs: 1, totalPercent: 1, selfTimeMs: 0, selfPercent: 0)
+        }
+        func run(_ frames: [CallTreeNode]) -> CollapsedFrames<CallTreeNode>? {
+            for case .collapsed(let run) in CallTreePresentation.displayRows(for: frames) { return run }
+            return nil
+        }
+        let mixed = run([unsymbolicated("0x1", module: "Zeta"), unsymbolicated("0x2", module: ""),
+                         unsymbolicated("0x3", module: "HitchyCart")])
+        #expect(mixed?.moduleName == "HitchyCart")
+        let blank = run([unsymbolicated("0x1", module: ""), unsymbolicated("0x2", module: "")])
+        #expect(blank != nil)
+        #expect(blank?.moduleName == nil)
+    }
+}

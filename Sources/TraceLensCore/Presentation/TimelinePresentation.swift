@@ -17,9 +17,9 @@ public struct TimelineEvent: Sendable, Hashable, Identifiable {
     /// "Hang", "Microhang", "Severe Hang", … or "Hitch".
     public var typeName: String
 
-    /// Hover detail: "Hang at 5.90s · 712ms".
+    /// Hover detail: "Hang at 5.899s · 712ms".
     public var hoverText: String {
-        "\(typeName) at \(Formatting.number(startSeconds, decimals: 2))s · \(Formatting.ms(durationSeconds * 1000))"
+        "\(typeName) at \(Formatting.seconds(Formatting.nanoseconds(fromSeconds: startSeconds)))s · \(Formatting.ms(durationSeconds * 1000))"
     }
 
     /// The Hang a click selects in the Hangs view; nil for Hitches, which have no view of their own yet.

@@ -152,3 +152,11 @@ private func hang(_ id: String, durationMs: Double) -> HangIncident {
                  kind: .busy, mainThreadCPUPercent: 90, headline: "", triggerAppFrame: nil, heaviestStack: [],
                  blockingCalls: [], detectedCategories: [])
 }
+
+extension FindingsListTests {
+    /// The "Scope to Hang" button's help names the linked Hang's start in the app's one seconds format.
+    @Test func scopeToHangHelpNamesTheHangStart() {
+        #expect(FindingsPresentation.scopeHangHelp(for: hang("hang-1", durationMs: 300))
+                == "Re-analyze only the window around the linked Hang at 1.000s")
+    }
+}

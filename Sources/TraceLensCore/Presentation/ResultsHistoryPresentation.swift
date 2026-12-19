@@ -31,7 +31,7 @@ public enum ResultsHistory {
                 childrenByParent[parent, default: []].append(record)
                 continue
             }
-            let key = record.flowLabel ?? baseLabel(record.label)
+            let key = record.flowLabel ?? ScopedResultLabel.withoutSuffix(record.label)
             if byKey[key] == nil { order.append(key) }
             byKey[key, default: []].append(record)
         }
@@ -55,19 +55,11 @@ public enum ResultsHistory {
         }
     }
 
-    /// Title for a scoped Result nested under its whole-trace Result: its window ("5.2–9.0s"), taken from the
-    /// label's Scope suffix. A renamed Result keeps its label.
+    /// Title for a scoped Result nested under its whole-trace Result: its Scope's window ("5.2–9.0s").
+    /// A renamed Result (its label no longer ends in a Scope suffix) keeps its label.
     public static func childTitle(for record: TraceResultRecord) -> String {
-        let base = baseLabel(record.label)
-        guard base != record.label else { return record.label }
-        return String(record.label.dropFirst(base.count + 2).dropLast())
-    }
-
-    /// The label without a trailing Scope suffix such as `" [5.2–9.0s]"` (the rule `WorkspaceModel.baseLabel` uses).
-    public static func baseLabel(_ label: String) -> String {
-        if let bracket = label.range(of: " [", options: .backwards), label.hasSuffix("s]") {
-            return String(label[..<bracket.lowerBound])
-        }
-        return label
+        guard ScopedResultLabel.withoutSuffix(record.label) != record.label,
+              let window = ScopedResultLabel.window(record.scope) else { return record.label }
+        return window
     }
 }

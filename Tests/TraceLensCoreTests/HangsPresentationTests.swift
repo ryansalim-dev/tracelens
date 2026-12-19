@@ -85,3 +85,17 @@ private func hitch(_ id: String, startSeconds: Double, durationMs: Double) -> Hi
     HitchIncident(id: id, startNs: UInt64(startSeconds * 1e9), durationMs: durationMs, severity: .warning,
                   headline: "Hitch \(id)", triggerAppFrame: nil, heaviestStack: [], detectedCategories: [])
 }
+
+extension HangsPresentationTests {
+    /// The line under a Hang's headline in the detail pane.
+    @Test func hangSummaryGivesDurationStartMainThreadStateAndCPU() {
+        #expect(HangsPresentation.summary(for: hang("hang-1", startSeconds: 5.899, durationMs: 712, cpu: 91.6))
+                == "712ms at 5.899s · main thread busy · 92% CPU")
+        #expect(HangsPresentation.summary(for: hang("hang-2", startSeconds: 8.387, durationMs: 686, cpu: nil, kind: .blocked))
+                == "686ms at 8.387s · main thread blocked")
+    }
+
+    @Test func hitchSummaryGivesDurationAndStart() {
+        #expect(HangsPresentation.summary(for: hitch("hitch-1", startSeconds: 0.5, durationMs: 33.4)) == "33ms at 0.500s")
+    }
+}

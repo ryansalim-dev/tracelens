@@ -100,7 +100,7 @@ private struct HangDetail: View {
                 .font(Typography.title)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(summary)
+            Text(HangsPresentation.summary(for: hang))
                 .font(Typography.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
             Button {
@@ -140,12 +140,6 @@ private struct HangDetail: View {
             }
         }
     }
-
-    private var summary: String {
-        let start = Formatting.number(Double(hang.startNs) / 1e9, decimals: 3)
-        let cpu = hang.mainThreadCPUPercent.map { " · \(Int($0.rounded()))% CPU" } ?? ""
-        return "\(Formatting.ms(hang.durationMs)) at \(start)s · main thread \(hang.kind.rawValue)\(cpu)"
-    }
 }
 
 private struct HitchDetail: View {
@@ -155,7 +149,7 @@ private struct HitchDetail: View {
         VStack(alignment: .leading, spacing: Spacing.m + 2) {
             IncidentHeader(severity: hitch.severity, type: "Hitch", id: hitch.id)
             Text(hitch.headline).font(Typography.title).textSelection(.enabled)
-            Text("\(Formatting.ms(hitch.durationMs)) at \(Formatting.number(Double(hitch.startNs) / 1e9, decimals: 3))s")
+            Text(HangsPresentation.summary(for: hitch))
                 .font(Typography.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
             if !hitch.detectedCategories.isEmpty {

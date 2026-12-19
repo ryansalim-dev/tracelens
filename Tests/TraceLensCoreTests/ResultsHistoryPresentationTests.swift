@@ -82,8 +82,13 @@ struct ResultsHistoryPresentationTests {
     }
 
     @Test func nestedScopedRowIsTitledByItsWindowAndOtherRowsByTheirLabel() {
-        #expect(ResultsHistory.childTitle(for: makeRecord("s", label: "Checkout [5.2–9.0s]", window: (5.2, 9))) == "5.2–9.0s")
+        #expect(ResultsHistory.childTitle(for: makeRecord("s", label: "Checkout [5.200–9.000s]", window: (5.2, 9))) == "5.2–9.0s")
         #expect(ResultsHistory.childTitle(for: makeRecord("s", label: "Renamed", window: (5.2, 9))) == "Renamed")
+    }
+
+    /// The window comes from the Result's Scope, not from text in its label.
+    @Test func nestedScopedRowShowsItsScopeWindowEvenWhenTheLabelSuffixDiffers() {
+        #expect(ResultsHistory.childTitle(for: makeRecord("s", label: "Checkout [5.2–9.0s]", window: (5.2, 9))) == "5.2–9.0s")
     }
 }
 

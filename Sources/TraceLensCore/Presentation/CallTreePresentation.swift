@@ -64,4 +64,6 @@ extension CollapsedFrames where Frame == CallTreeNode {
     public var totalTimeMs: Double { frames.reduce(0) { $0 + $1.totalTimeMs } }
     /// Combined share of the hidden siblings, for the row's percent column.
     public var totalPercent: Double { frames.reduce(0) { $0 + $1.totalPercent } }
+    /// The module shown beside the row: the first of the hidden frames' modules by name, ignoring blank ones.
+    public var moduleName: String? { Set(frames.map(\.moduleName)).filter { !$0.isEmpty }.min() }
 }

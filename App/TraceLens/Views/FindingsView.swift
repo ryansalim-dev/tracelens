@@ -210,7 +210,7 @@ private struct FindingDetail: View {
                 if let hang = FindingsPresentation.scopeHang(for: finding, in: trace) {
                     Button("Scope to Hang") { Task { await model.scope(toHang: hang) } }
                         .buttonStyle(.bordered)
-                        .help("Re-analyze only the window around the linked Hang at \(Formatting.number(Double(hang.startNs) / 1e9, decimals: 2))s")
+                        .help(FindingsPresentation.scopeHangHelp(for: hang))
                 }
             }
             .padding(.vertical, Spacing.xs)

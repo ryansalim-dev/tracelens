@@ -43,13 +43,26 @@ public enum HangsPresentation {
         return .rows((hangs + hitches).sorted { $0.0 < $1.0 }.map(\.1))
     }
 
+    /// The line under a Hang's headline: "712ms at 5.899s · main thread busy · 92% CPU".
+    public static func summary(for hang: HangIncident) -> String {
+        "\(Formatting.ms(hang.durationMs)) at \(start(hang.startNs)) · main thread \(hang.kind.rawValue)\(cpu(hang))"
+    }
+
+    /// The line under a Hitch's headline: "33ms at 0.500s".
+    public static func summary(for hitch: HitchIncident) -> String {
+        "\(Formatting.ms(hitch.durationMs)) at \(start(hitch.startNs))"
+    }
+
     private static func start(_ ns: UInt64) -> String {
-        "\(Formatting.number(Double(ns) / 1e9, decimals: 3))s"
+        "\(Formatting.seconds(ns))s"
+    }
+
+    private static func cpu(_ hang: HangIncident) -> String {
+        hang.mainThreadCPUPercent.map { " · \(Int($0.rounded()))% CPU" } ?? ""
     }
 
     private static func mainThread(_ hang: HangIncident) -> String {
-        let cpu = hang.mainThreadCPUPercent.map { " · \(Int($0.rounded()))% CPU" } ?? ""
-        return hang.kind.rawValue.capitalized + cpu
+        hang.kind.rawValue.capitalized + cpu(hang)
     }
 }
 
