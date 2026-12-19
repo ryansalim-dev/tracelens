@@ -175,21 +175,6 @@ struct DetailView: View {
     }
 }
 
-struct EmptyStateView: View {
-    let model: WorkspaceModel
-
-    var body: some View {
-        ContentUnavailableView {
-            Label("Drop a .trace here", systemImage: "waveform.path.ecg.rectangle")
-        } description: {
-            Text("TraceLens analyzes Instruments traces locally: Time Profiler and Hangs today, with SwiftUI and Swift Concurrency next. Nothing leaves your Mac.")
-        } actions: {
-            Button("Import .trace…") { ImportPanel.present(model: model) }
-                .buttonStyle(.glassProminent)
-        }
-    }
-}
-
 struct ComingLaterView: View {
     let section: WorkspaceSection
 
