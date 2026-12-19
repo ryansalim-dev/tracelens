@@ -94,7 +94,7 @@ final class RecordingModel {
         let flow = label.trimmingCharacters(in: .whitespaces)
         let mode: RecordingMode = attachIfRunning ? (target.runningPID.map { .attach(pid: $0) } ?? .launch) : .launch
         let request = RecordingRequest(target: target, label: flow.isEmpty ? "Recording \(Self.timeLabel())" : flow,
-                                       preset: preset, mode: mode, timeLimitSeconds: timeLimitSeconds)
+                                       flowLabel: flow.isEmpty ? nil : flow, preset: preset, mode: mode, timeLimitSeconds: timeLimitSeconds)
         phase = .starting("Preparing")
         do {
             let recording = try await service.start(request) { step in

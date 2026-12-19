@@ -151,7 +151,8 @@ final class WorkspaceModel {
         scope.timeEndNs = Self.nanoseconds(scopeEndSeconds)
         let label = scope.hasTimeWindow ? "\(baseLabel(trace.label)) [\(scopeStartSeconds.isEmpty ? "0" : scopeStartSeconds)–\(scopeEndSeconds.isEmpty ? "end" : scopeEndSeconds)s]" : baseLabel(trace.label)
         await analyze(AnalysisRequest(traceURL: URL(fileURLWithPath: trace.tracePath), label: label, scope: scope,
-                                      source: openRecord?.source ?? .imported))
+                                      source: openRecord?.source ?? .imported,
+                                      metadata: openRecord?.recordingMetadata ?? RecordingMetadata()))
     }
 
     func resetScope() async {
@@ -171,7 +172,8 @@ final class WorkspaceModel {
     func attachDSYM(_ dsym: URL) async {
         guard let trace else { return }
         await analyze(AnalysisRequest(traceURL: URL(fileURLWithPath: trace.tracePath), label: baseLabel(trace.label),
-                                      scope: trace.scope, source: openRecord?.source ?? .imported, dsym: dsym, force: true))
+                                      scope: trace.scope, source: openRecord?.source ?? .imported,
+                                      metadata: openRecord?.recordingMetadata ?? RecordingMetadata(), dsym: dsym, force: true))
     }
 
     func attachRepo(_ root: URL) {
@@ -184,7 +186,8 @@ final class WorkspaceModel {
     func reanalyze() async {
         guard let trace else { return }
         await analyze(AnalysisRequest(traceURL: URL(fileURLWithPath: trace.tracePath), label: trace.label,
-                                      scope: trace.scope, source: openRecord?.source ?? .imported, force: true))
+                                      scope: trace.scope, source: openRecord?.source ?? .imported,
+                                      metadata: openRecord?.recordingMetadata ?? RecordingMetadata(), force: true))
     }
 
     private func analyze(_ request: AnalysisRequest) async {

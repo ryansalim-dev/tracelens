@@ -66,13 +66,20 @@ private struct ResultRow: View {
                 Text(record.label)
                     .fontWeight(isOpen ? .semibold : .regular)
                     .lineLimit(1)
-                Text("\(record.processName ?? "–") · \(record.createdAt.formatted(.relative(presentation: .named)))")
+                Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
         }
         .help("\(record.resultID): \(record.verdictSummary)")
+    }
+
+    /// "Flow: checkout · process · when"; Results without a Flow (imported or unnamed) leave it out.
+    private var subtitle: String {
+        let flow = record.flowLabel.map { "Flow: \($0)" }
+        return [flow, record.processName ?? "–", record.createdAt.formatted(.relative(presentation: .named))]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 }
 

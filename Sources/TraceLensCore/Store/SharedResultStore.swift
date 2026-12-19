@@ -84,6 +84,40 @@ public actor SharedResultStore {
             CREATE INDEX IF NOT EXISTS results_created ON results(created_at DESC);
             CREATE INDEX IF NOT EXISTS results_cache ON results(cache_key);
             """)
+        try Self.migrate(handle)
+    }
+
+    /// The store's schema version, kept in `PRAGMA user_version`.
+    /// 0: the original table. 1: adds `flow_label` and `build_id` columns for finding
+    /// Results of the same Flow on the same Target.
+    static let schemaVersion = 1
+
+    /// Upgrades an older store in place. Runs under `BEGIN IMMEDIATE`, so when the app
+    /// and the CLI open the same store at once only one migrates and the other waits
+    /// (busy timeout), then sees the finished schema. Only adds nullable columns, so
+    /// older builds of the app that share the store keep reading and writing it.
+    private static func migrate(_ db: OpaquePointer?) throws {
+        guard try scalar(db, "PRAGMA user_version;") < schemaVersion else { return }
+        try exec(db, "BEGIN IMMEDIATE;")
+        do {
+            let version = try scalar(db, "PRAGMA user_version;")
+            if version < 1 {
+                let columns = try texts(db, "SELECT name FROM pragma_table_info('results');")
+                if !columns.contains("flow_label") { try exec(db, "ALTER TABLE results ADD COLUMN flow_label TEXT;") }
+                if !columns.contains("build_id") { try exec(db, "ALTER TABLE results ADD COLUMN build_id TEXT;") }
+                // Results recorded before this version know their Build id from their source.
+                try exec(db, """
+                    UPDATE results SET build_id = json_extract(record_json, '$.source.recorded.buildID')
+                    WHERE build_id IS NULL;
+                    CREATE INDEX IF NOT EXISTS results_flow ON results(flow_label, build_id, created_at DESC);
+                    """)
+            }
+            if version < schemaVersion { try exec(db, "PRAGMA user_version = \(schemaVersion);") }
+            try exec(db, "COMMIT;")
+        } catch {
+            try? exec(db, "ROLLBACK;")
+            throw error
+        }
     }
 
 
@@ -91,8 +125,11 @@ public actor SharedResultStore {
 
     /// Saves a result and its digest. Returns the stored record (with its new result id).
     @discardableResult
-    public func save(_ trace: AnalyzedTrace, source: TraceSource, cacheKey: String?, resultID: String? = nil) async throws -> TraceResultRecord {
+    public func save(_ trace: AnalyzedTrace, source: TraceSource, cacheKey: String?, resultID: String? = nil,
+                     metadata: RecordingMetadata = RecordingMetadata()) async throws -> TraceResultRecord {
         let id = try resultID ?? nextResultID(for: trace.analyzedAt)
+        var metadata = metadata
+        if metadata.buildID == nil, case .recorded(let buildID) = source { metadata.buildID = buildID }
         let record = TraceResultRecord(
             resultID: id, label: trace.label, createdAt: trace.analyzedAt, tracePath: trace.tracePath,
             source: source, scope: trace.scope, capabilities: trace.capabilities,
@@ -101,13 +138,17 @@ public actor SharedResultStore {
             worstHangMs: trace.metrics.worstHangMs, findingCount: trace.findings.count,
             topFindingTitles: trace.findings.prefix(5).map(\.title),
             processName: trace.scope.processTitle.map { ProcessTrack(title: $0).name },
-            durationSeconds: trace.metrics.durationSeconds)
+            durationSeconds: trace.metrics.durationSeconds, metadata: metadata)
 
         try await writeDigest(trace, id: id)
         let json = String(decoding: try Self.encoder.encode(record), as: UTF8.self)
-        try run("INSERT OR REPLACE INTO results (result_id, label, created_at, trace_path, cache_key, record_json) VALUES (?, ?, ?, ?, ?, ?);",
+        try run("""
+            INSERT OR REPLACE INTO results (result_id, label, created_at, trace_path, cache_key, record_json, flow_label, build_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+            """,
                 [.text(id), .text(record.label), .double(record.createdAt.timeIntervalSince1970), .text(record.tracePath),
-                 cacheKey.map { .text($0) } ?? .null, .text(json)])
+                 cacheKey.map { .text($0) } ?? .null, .text(json),
+                 record.flowLabel.map { .text($0) } ?? .null, record.buildID.map { .text($0) } ?? .null])
         return record
     }
 
@@ -130,21 +171,29 @@ public actor SharedResultStore {
     // MARK: - Reads
 
     public func list(limit: Int = 50) throws -> [TraceResultRecord] {
-        try query("SELECT record_json FROM results ORDER BY created_at DESC LIMIT ?;", [.int(limit)]).compactMap {
-            try? Self.decoder.decode(TraceResultRecord.self, from: Data($0.utf8))
-        }
+        try query("SELECT record_json FROM results ORDER BY created_at DESC LIMIT ?;", [.int(limit)]).compactMap(Self.decodeRecord)
+    }
+
+    /// Results of one Flow on one Target, newest first.
+    public func list(flowLabel: String, buildID: String, limit: Int = 50) throws -> [TraceResultRecord] {
+        try query("SELECT record_json FROM results WHERE flow_label = ? AND build_id = ? ORDER BY created_at DESC LIMIT ?;",
+                  [.text(flowLabel), .text(buildID), .int(limit)]).compactMap(Self.decodeRecord)
     }
 
     public func record(_ resultID: String) throws -> TraceResultRecord? {
-        try query("SELECT record_json FROM results WHERE result_id = ?;", [.text(resultID)]).first.flatMap {
-            try? Self.decoder.decode(TraceResultRecord.self, from: Data($0.utf8))
-        }
+        try query("SELECT record_json FROM results WHERE result_id = ?;", [.text(resultID)]).first.flatMap(Self.decodeRecord)
     }
 
     public func record(cacheKey: String) throws -> TraceResultRecord? {
-        try query("SELECT record_json FROM results WHERE cache_key = ? ORDER BY created_at DESC LIMIT 1;", [.text(cacheKey)]).first.flatMap {
-            try? Self.decoder.decode(TraceResultRecord.self, from: Data($0.utf8))
-        }
+        try query("SELECT record_json FROM results WHERE cache_key = ? ORDER BY created_at DESC LIMIT 1;", [.text(cacheKey)])
+            .first.flatMap(Self.decodeRecord)
+    }
+
+    /// Decodes a stored row. Rows written before Results stored their Build id take it from their source.
+    private static func decodeRecord(_ json: String) -> TraceResultRecord? {
+        guard var record = try? decoder.decode(TraceResultRecord.self, from: Data(json.utf8)) else { return nil }
+        if record.buildID == nil, case .recorded(let buildID) = record.source { record.buildID = buildID }
+        return record
     }
 
     public func digest(_ resultID: String) async throws -> AnalyzedTrace? {
@@ -204,6 +253,28 @@ public actor SharedResultStore {
             sqlite3_free(error)
             throw StoreError.sqlite(message)
         }
+    }
+
+    /// Runs a query on a raw connection and returns the first column of each row as text.
+    private static func texts(_ db: OpaquePointer?, _ sql: String) throws -> [String] {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw StoreError.sqlite(String(cString: sqlite3_errmsg(db))) }
+        defer { sqlite3_finalize(stmt) }
+        var rows: [String] = []
+        while true {
+            let rc = sqlite3_step(stmt)
+            if rc == SQLITE_ROW {
+                rows.append(sqlite3_column_text(stmt, 0).map { String(cString: $0) } ?? "")
+            } else if rc == SQLITE_DONE {
+                return rows
+            } else {
+                throw StoreError.sqlite(String(cString: sqlite3_errmsg(db)))
+            }
+        }
+    }
+
+    private static func scalar(_ db: OpaquePointer?, _ sql: String) throws -> Int {
+        try texts(db, sql).first.flatMap { Int($0) } ?? 0
     }
 
     private func prepare(_ sql: String, _ values: [Value]) throws -> OpaquePointer? {

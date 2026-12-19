@@ -22,6 +22,11 @@ struct ResultSummaryJSON: Encodable {
     var findingCount: Int
     var hangCount: Int
     var durationSeconds: Double
+    var flowLabel: String?
+    var buildID: String?
+    var preset: String?
+    var buildConfiguration: String?
+    var binaryID: String?
 
     init(_ record: TraceResultRecord) {
         resultID = record.resultID
@@ -33,6 +38,11 @@ struct ResultSummaryJSON: Encodable {
         findingCount = record.findingCount
         hangCount = record.hangCount
         durationSeconds = record.durationSeconds
+        flowLabel = record.flowLabel
+        buildID = record.buildID
+        preset = record.preset?.rawValue
+        buildConfiguration = record.buildConfiguration
+        binaryID = record.binaryID
     }
 }
 
@@ -73,6 +83,11 @@ struct ResultDetailJSON: Encodable {
     var verdict: Verdict
     var metrics: Metrics
     var findings: [Finding]
+    var flowLabel: String?
+    var buildID: String?
+    var preset: String?
+    var buildConfiguration: String?
+    var binaryID: String?
 
     init(record: TraceResultRecord, trace: AnalyzedTrace) {
         resultID = record.resultID
@@ -80,6 +95,11 @@ struct ResultDetailJSON: Encodable {
         createdAt = record.createdAt
         tracePath = record.tracePath
         processName = record.processName
+        flowLabel = record.flowLabel
+        buildID = record.buildID
+        preset = record.preset?.rawValue
+        buildConfiguration = record.buildConfiguration
+        binaryID = record.binaryID
         verdict = Verdict(level: trace.verdict.level.displayName, summary: trace.verdict.summary)
         let traceMetrics = trace.metrics
         metrics = Metrics(
