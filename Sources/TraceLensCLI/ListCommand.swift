@@ -29,11 +29,12 @@ struct ListCommand: CLICommand {
                 """
         }
         var lines = [
-            "| Id | Label | Process | Verdict | Findings | Analyzed |",
-            "|---|---|---|---|---|---|",
+            "| Id | Label | Flow | Target | Preset | Configuration | Binary | Process | Verdict | Findings | Analyzed |",
+            "|---|---|---|---|---|---|---|---|---|---|---|",
         ]
         for record in records {
-            let cells = [record.resultID, record.label, record.processName ?? "–", record.healthLevel.displayName,
+            let cells = [record.resultID, record.label, record.flowLabel ?? "–", record.buildID ?? "–",
+                         record.preset?.displayName ?? "–", record.buildConfiguration ?? "–", record.binaryID ?? "–", record.processName ?? "–", record.healthLevel.displayName,
                          "\(record.findingCount)", Markdown.date(record.createdAt)]
             lines.append("| " + cells.map(Markdown.cell).joined(separator: " | ") + " |")
         }

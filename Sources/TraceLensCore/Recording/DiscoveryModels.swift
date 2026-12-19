@@ -50,6 +50,8 @@ public struct DiscoveredBuild: Sendable, Codable, Hashable, Identifiable {
 
     public var id: String { appPath }
     public var appURL: URL { URL(fileURLWithPath: appPath) }
+    /// The main executable inside the (flat, iOS-style) app bundle.
+    public var executableURL: URL { appURL.appendingPathComponent(executableName) }
 
     public init(appPath: String, bundleID: String, displayName: String, executableName: String,
                 platform: Platform, configuration: String, modifiedAt: Date, dsymPath: String?) {

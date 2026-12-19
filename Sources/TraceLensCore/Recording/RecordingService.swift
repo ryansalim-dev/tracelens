@@ -12,16 +12,21 @@ public enum RecordingMode: Sendable, Codable, Hashable {
 
 public struct RecordingRequest: Sendable {
     public var target: RecordTarget
+    /// The Result's label (and xctrace run name).
     public var label: String
+    /// The Flow this Recording exercises; nil when the person gave none, so unnamed
+    /// Recordings never look comparable to each other.
+    public var flowLabel: String?
     public var preset: RecordingPreset
     public var mode: RecordingMode
     public var timeLimitSeconds: Int?
     public var environment: [String: String]
 
-    public init(target: RecordTarget, label: String, preset: RecordingPreset = .allPillars,
+    public init(target: RecordTarget, label: String, flowLabel: String? = nil, preset: RecordingPreset = .allPillars,
                 mode: RecordingMode = .launch, timeLimitSeconds: Int? = nil, environment: [String: String] = [:]) {
         self.target = target
         self.label = label
+        self.flowLabel = flowLabel
         self.preset = preset
         self.mode = mode
         self.timeLimitSeconds = timeLimitSeconds
@@ -48,13 +53,23 @@ public struct ActiveRecording: Sendable, Codable, Hashable {
     public var notes: [String]
     public var startedAt: Date
     public var timeLimitSeconds: Int?
+    /// Optional so `active-recording.json` files written before these fields existed still decode.
+    public var buildConfiguration: String?
+    public var binaryID: String?
+    public var flowLabel: String?
 
     public var traceURL: URL { URL(fileURLWithPath: tracePath) }
 
     /// The analysis request for the finished trace, with the sibling dSYM attached.
     public var analysisRequest: AnalysisRequest {
         AnalysisRequest(traceURL: traceURL, label: label, source: .recorded(buildID: buildID),
-                        dsym: dsymPath.map { URL(fileURLWithPath: $0) })
+                        metadata: metadata, dsym: dsymPath.map { URL(fileURLWithPath: $0) })
+    }
+
+    /// The Flow, Target, Preset and build this Recording's Result remembers.
+    public var metadata: RecordingMetadata {
+        RecordingMetadata(flowLabel: flowLabel, buildID: buildID, preset: preset,
+                          buildConfiguration: buildConfiguration, binaryID: binaryID)
     }
 }
 
@@ -188,13 +203,8 @@ public struct RecordingService: Sendable {
 
         progress?("Starting xctrace")
         let pid = try Self.spawnDetached(executable: xctrace, arguments: args, log: log)
-        let recording = ActiveRecording(
-            sessionID: sessionID, pid: pid, tracePath: trace.path, logPath: log.path, label: request.label,
-            buildID: request.target.buildID, destinationUDID: destination.udid, destinationName: destination.name,
-            isSimulator: destination.isSimulator, appPath: request.target.build.appPath,
-            bundleID: request.target.build.bundleID, dsymPath: request.target.build.dsymPath,
-            preset: request.preset, instruments: plan.instruments, notes: plan.notes,
-            startedAt: Date(), timeLimitSeconds: request.timeLimitSeconds)
+        let recording = Self.makeActiveRecording(request: request, plan: plan, sessionID: sessionID, pid: pid,
+                                                 trace: trace, log: log, startedAt: Date())
         try writeActive(recording)
 
         // Wait for the Darwin notification (or xctrace's own "started" line) so the
@@ -218,6 +228,27 @@ public struct RecordingService: Sendable {
         _ = kill(pid, SIGINT)
         clearActive()
         throw RecordingError.startTimedOut(log: text)
+    }
+
+    /// The session record `start` persists, carrying the Flow, Target, Preset and build
+    /// the Result will remember. The binary id is read only when TraceLens installs the
+    /// build itself: an attached process may be running an older build.
+    static func makeActiveRecording(request: RecordingRequest, plan: RecordingPlan, sessionID: String, pid: Int32,
+                                    trace: URL, log: URL, startedAt: Date) -> ActiveRecording {
+        let destination = request.target.destination
+        let build = request.target.build
+        let binaryID: String? = if case .launch = request.mode {
+            BinaryIdentifier.identify(executable: build.executableURL)
+        } else {
+            nil
+        }
+        return ActiveRecording(
+            sessionID: sessionID, pid: pid, tracePath: trace.path, logPath: log.path, label: request.label,
+            buildID: request.target.buildID, destinationUDID: destination.udid, destinationName: destination.name,
+            isSimulator: destination.isSimulator, appPath: build.appPath, bundleID: build.bundleID,
+            dsymPath: build.dsymPath, preset: request.preset, instruments: plan.instruments, notes: plan.notes,
+            startedAt: startedAt, timeLimitSeconds: request.timeLimitSeconds,
+            buildConfiguration: build.configuration, binaryID: binaryID, flowLabel: request.flowLabel)
     }
 
     func install(_ target: RecordTarget) async throws {

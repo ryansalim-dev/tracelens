@@ -59,8 +59,9 @@ struct ShowCommand: CLICommand {
             "",
             "Verdict: **\(trace.verdict.level.displayName)**. \(trace.verdict.summary)",
             facts.joined(separator: " · "),
-            "",
         ]
+        if let recorded = recordedFacts(record) { lines.append(recorded) }
+        lines.append("")
         if trace.findings.isEmpty {
             lines += ["No Findings.", "", "Next: `tracelens list`"]
             return lines.joined(separator: "\n")
@@ -72,5 +73,17 @@ struct ShowCommand: CLICommand {
         }
         lines += ["", "Next: `tracelens show \(record.resultID) --json` for impacts and search terms"]
         return lines.joined(separator: "\n")
+    }
+
+    /// "Flow checkout · Target sim-… · Preset CPU & Hangs · Release · Binary …", or nil for an imported trace.
+    private func recordedFacts(_ record: TraceResultRecord) -> String? {
+        let facts = [
+            record.flowLabel.map { "Flow \($0)" },
+            record.buildID.map { "Target `\($0)`" },
+            record.preset.map { "Preset \($0.displayName)" },
+            record.buildConfiguration,
+            record.binaryID.map { "Binary `\($0)`" },
+        ].compactMap { $0 }
+        return facts.isEmpty ? nil : facts.joined(separator: " · ")
     }
 }

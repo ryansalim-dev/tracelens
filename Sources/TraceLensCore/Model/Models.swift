@@ -553,14 +553,32 @@ public struct TraceResultRecord: Sendable, Codable, Hashable, Identifiable {
     public var topFindingTitles: [String]
     public var processName: String?
     public var durationSeconds: Double
+    // What was recorded. Optional so Results stored before these fields existed still
+    // decode; imported traces leave them nil.
+    /// The Flow label the Recording was started with (unaffected by renaming the Result).
+    public var flowLabel: String?
+    /// The Target's Build id.
+    public var buildID: String?
+    public var preset: RecordingPreset?
+    /// The build configuration, e.g. "Debug" or "Release".
+    public var buildConfiguration: String?
+    /// Identifies the recorded app binary (its Mach-O UUID, or a content hash).
+    public var binaryID: String?
 
     public var id: String { resultID }
+
+    /// What this Result was recorded with, for re-analyses that create a new Result.
+    public var recordingMetadata: RecordingMetadata {
+        RecordingMetadata(flowLabel: flowLabel, buildID: buildID, preset: preset,
+                          buildConfiguration: buildConfiguration, binaryID: binaryID)
+    }
 
     public init(
         resultID: String, label: String, createdAt: Date, tracePath: String, source: TraceSource,
         scope: TraceScope, capabilities: TraceCapabilities, symbolicationRatio: Double, healthLevel: HealthLevel,
         verdictSummary: String, hangCount: Int, worstHangMs: Double, findingCount: Int,
-        topFindingTitles: [String], processName: String?, durationSeconds: Double
+        topFindingTitles: [String], processName: String?, durationSeconds: Double,
+        metadata: RecordingMetadata = RecordingMetadata()
     ) {
         self.resultID = resultID
         self.label = label
@@ -578,5 +596,29 @@ public struct TraceResultRecord: Sendable, Codable, Hashable, Identifiable {
         self.topFindingTitles = topFindingTitles
         self.processName = processName
         self.durationSeconds = durationSeconds
+        self.flowLabel = metadata.flowLabel
+        self.buildID = metadata.buildID
+        self.preset = metadata.preset
+        self.buildConfiguration = metadata.buildConfiguration
+        self.binaryID = metadata.binaryID
+    }
+}
+
+/// What a Recording captured: its Flow, Target, Preset and build. Every field is
+/// optional because imported traces don't know them.
+public struct RecordingMetadata: Sendable, Codable, Hashable {
+    public var flowLabel: String?
+    public var buildID: String?
+    public var preset: RecordingPreset?
+    public var buildConfiguration: String?
+    public var binaryID: String?
+
+    public init(flowLabel: String? = nil, buildID: String? = nil, preset: RecordingPreset? = nil,
+                buildConfiguration: String? = nil, binaryID: String? = nil) {
+        self.flowLabel = flowLabel
+        self.buildID = buildID
+        self.preset = preset
+        self.buildConfiguration = buildConfiguration
+        self.binaryID = binaryID
     }
 }

@@ -17,12 +17,16 @@ public struct AnalysisRequest: Sendable {
     public var label: String?
     public var scope: TraceScope?
     public var source: TraceSource
+    /// The Flow, Target, Preset and build stored with the Result.
+    public var metadata: RecordingMetadata
     public var dsym: URL?
     /// Re-analyze even if a result with the same cache key exists.
     public var force: Bool
 
-    public init(traceURL: URL, label: String? = nil, scope: TraceScope? = nil, source: TraceSource = .imported, dsym: URL? = nil, force: Bool = false) {
+    public init(traceURL: URL, label: String? = nil, scope: TraceScope? = nil, source: TraceSource = .imported,
+                metadata: RecordingMetadata = RecordingMetadata(), dsym: URL? = nil, force: Bool = false) {
         self.traceURL = traceURL
+        self.metadata = metadata
         self.label = label
         self.scope = scope
         self.source = source
@@ -76,7 +80,7 @@ public actor TraceAnalysisOrchestrator {
         if !request.force, let existing = try await store.record(cacheKey: key), let digest = try await store.digest(existing.resultID) {
             return (existing, digest)
         }
-        let record = try await store.save(analyzed, source: request.source, cacheKey: key)
+        let record = try await store.save(analyzed, source: request.source, cacheKey: key, metadata: request.metadata)
         progress?(AnalysisProgress(step: "Saved \(record.resultID)", fraction: 1))
         return (record, analyzed)
     }
