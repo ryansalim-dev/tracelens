@@ -166,5 +166,5 @@ struct RootCommand: ParsableCommand {
             \(CLIExitCode.allCases.map { "  \($0.rawValue)  \($0.meaning)" }.joined(separator: "\n"))
             """,
         subcommands: [AnalyzeCommand.self, ListCommand.self, ShowCommand.self, TargetsCommand.self, RecordCommand.self,
-                      StopCommand.self, StatusCommand.self, PromptCommand.self, ExportCommand.self])
+                      StopCommand.self, StatusCommand.self, PromptCommand.self, ExportCommand.self, DiffCommand.self])
 }

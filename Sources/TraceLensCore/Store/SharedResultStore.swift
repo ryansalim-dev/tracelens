@@ -176,10 +176,14 @@ public actor SharedResultStore {
         try query("SELECT record_json FROM results ORDER BY created_at DESC LIMIT ?;", [.int(limit)]).compactMap(Self.decodeRecord)
     }
 
-    /// Results of one Flow on one Target, newest first.
-    public func list(flowLabel: String, buildID: String, limit: Int = 50) throws -> [TraceResultRecord] {
-        try query("SELECT record_json FROM results WHERE flow_label = ? AND build_id = ? ORDER BY created_at DESC LIMIT ?;",
-                  [.text(flowLabel), .text(buildID), .int(limit)]).compactMap(Self.decodeRecord)
+    /// Results of one Flow on one Target, newest first. Pass `limit: nil` to return all matching Results.
+    public func list(flowLabel: String, buildID: String, limit: Int? = 50) throws -> [TraceResultRecord] {
+        if let limit {
+            return try query("SELECT record_json FROM results WHERE flow_label = ? AND build_id = ? ORDER BY created_at DESC LIMIT ?;",
+                             [.text(flowLabel), .text(buildID), .int(limit)]).compactMap(Self.decodeRecord)
+        }
+        return try query("SELECT record_json FROM results WHERE flow_label = ? AND build_id = ? ORDER BY created_at DESC;",
+                         [.text(flowLabel), .text(buildID)]).compactMap(Self.decodeRecord)
     }
 
     public func record(_ resultID: String) throws -> TraceResultRecord? {
