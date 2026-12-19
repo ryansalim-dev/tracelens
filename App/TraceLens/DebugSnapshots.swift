@@ -27,10 +27,16 @@ enum DebugSnapshots {
         /// A timeline drag in progress (a simulated selection overlay over 5.2–9.1s), then the Result it re-analyzes to.
         case timelineDrag
         case timelineScoped
+        /// The Record popover with a synthetic simulator Target (never this Mac's real simulators or devices).
+        case recordPopover
+        /// The Record popover's empty-Targets hint: a booted simulator but no builds.
+        case recordPopoverEmpty
+        /// The toolbar Record control while recording (live timer and Stop).
+        case recordingLive
 
         /// Every shot, in capture order.
         static let all: [Shot] = [.section(.findings), .findingSelected, .caveats, .section(.callTree), .section(.hangs), .history, .scopeChip, .scopePopover, .timelineDrag, .timelineScoped, .emptyState]
-            + SettingsTab.allCases.map(Shot.settings)
+            + SettingsTab.allCases.map(Shot.settings) + [.recordPopover, .recordPopoverEmpty, .recordingLive]
 
         /// The PNG name stem; `--snapshot-only` matches it or its group (`settings` matches `settings-modules`).
         var name: String {
@@ -45,6 +51,9 @@ enum DebugSnapshots {
             case .scopePopover: "scope-popover"
             case .timelineDrag: "timeline-drag"
             case .timelineScoped: "timeline-scoped"
+            case .recordPopover: "record-popover"
+            case .recordPopoverEmpty: "record-popover-empty"
+            case .recordingLive: "record-live"
             }
         }
     }
@@ -204,7 +213,68 @@ enum DebugSnapshots {
             openSettings()
             try? await Task.sleep(for: .milliseconds(500))
             return settingsWindow
+        case .recordPopover, .recordPopoverEmpty:
+            settingsWindow?.close()
+            // A recorder of its own, so the synthetic Targets never reach the real Record button.
+            let recorder = RecordingModel(paths: model.paths, workspace: model)
+            recorder.discovery = shot.name == Shot.recordPopover.name ? syntheticDiscovery : syntheticDiscoveryWithoutBuilds
+            recorder.selectedTargetID = recorder.discovery.targets.first?.buildID
+            recorder.label = shot.name == Shot.recordPopover.name ? "Checkout Flow" : ""
+            return host(RecordPopover(recorder: recorder, dismiss: {}, discoversOnAppear: false))
+        case .recordingLive:
+            settingsWindow?.close()
+            guard let recording = syntheticRecording else { return nil }
+            return host(LiveRecordingButton(recording: recording, stop: {}).padding(Spacing.l))
         }
+    }
+
+    /// Keeps the offscreen host window of the last hosted shot alive until it is captured.
+    @MainActor private static var hostWindow: NSWindow?
+
+    /// Lays `view` out at its natural size in a window of its own, on the window background, for capture.
+    @MainActor
+    private static func host(_ view: some View) -> NSWindow {
+        hostWindow?.close()
+        let hosting = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
+        hosting.setFrameSize(hosting.fittingSize)
+        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: 120, y: 120), size: hosting.fittingSize),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = hosting
+        window.orderFront(nil)
+        hostWindow = window
+        return window
+    }
+
+    private static let syntheticSimulator = RecordingDestination(udid: "SNAPSHOT-SIM", name: "iPhone 17 Pro", osVersion: "iOS 27.2",
+                                                                 kind: .simulator, state: .booted)
+
+    private static var syntheticDiscovery: DiscoveryResult {
+        let build = DiscoveredBuild(appPath: "/DerivedData/HitchyCart/Build/Products/Debug-iphonesimulator/HitchyCart.app",
+                                    bundleID: "com.example.HitchyCart", displayName: "HitchyCart", executableName: "HitchyCart",
+                                    platform: .iphonesimulator, configuration: "Debug", modifiedAt: Date().addingTimeInterval(-600),
+                                    dsymPath: "/DerivedData/HitchyCart/Build/Products/Debug-iphonesimulator/HitchyCart.app.dSYM")
+        let target = RecordTarget(buildID: "sim-hitchycart-iphone17pro", destination: syntheticSimulator, build: build, runningPID: 4242)
+        return DiscoveryResult(destinations: [syntheticSimulator], builds: [build], targets: [target])
+    }
+
+    private static var syntheticDiscoveryWithoutBuilds: DiscoveryResult {
+        DiscoveryResult(destinations: [syntheticSimulator])
+    }
+
+    /// A live recording started 83 s ago. `ActiveRecording` has no public initializer, so it is decoded
+    /// the way the app reads `active-recording.json`.
+    private static var syntheticRecording: ActiveRecording? {
+        let json: [String: Any] = [
+            "sessionID": "snapshot", "pid": 4242, "tracePath": "/tmp/snapshot.trace", "logPath": "/tmp/snapshot.log",
+            "label": "Checkout Flow", "buildID": "sim-hitchycart-iphone17pro", "destinationUDID": "SNAPSHOT-SIM",
+            "destinationName": "iPhone 17 Pro", "isSimulator": true, "appPath": "/tmp/HitchyCart.app",
+            "bundleID": "com.example.HitchyCart", "preset": RecordingPreset.cpuAndHangs.rawValue,
+            "instruments": ["Time Profiler", "Hangs"], "notes": [],
+            "startedAt": Date().addingTimeInterval(-83).timeIntervalSinceReferenceDate,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
+        return try? JSONDecoder().decode(ActiveRecording.self, from: data)
     }
 
     /// One Caveat of every kind, worded as the analysis writes them.

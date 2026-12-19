@@ -53,7 +53,7 @@ struct RecordButton: View {
     }
 }
 
-private struct LiveRecordingButton: View {
+struct LiveRecordingButton: View {
     let recording: ActiveRecording
     let stop: () -> Void
 
@@ -80,9 +80,11 @@ private struct LiveRecordingButton: View {
     }
 }
 
-private struct RecordPopover: View {
+struct RecordPopover: View {
     @Bindable var recorder: RecordingModel
     let dismiss: () -> Void
+    /// Off in `--snapshot` runs, which show synthetic Targets instead of this Mac's.
+    var discoversOnAppear = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -150,7 +152,7 @@ private struct RecordPopover: View {
         }
         .padding(18)
         .frame(width: 460)
-        .task { await recorder.refreshTargets() }
+        .task { if discoversOnAppear { await recorder.refreshTargets() } }
     }
 }
 
