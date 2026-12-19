@@ -13,19 +13,22 @@ import TraceLensCore
 enum DebugSnapshots {
     enum Shot {
         case section(WorkspaceSection)
+        /// Findings with one synthetic Caveat of every kind and the unsymbolicated popover open (#20).
+        case caveats
         case emptyState
         case settings(SettingsTab)
         /// Results History with a scoped Result nested under the imported one.
         case history
 
         /// Every shot, in capture order.
-        static let all: [Shot] = [.section(.findings), .section(.callTree), .section(.hangs), .history, .emptyState]
+        static let all: [Shot] = [.section(.findings), .caveats, .section(.callTree), .section(.hangs), .history, .emptyState]
             + SettingsTab.allCases.map(Shot.settings)
 
         /// The PNG name stem; `--snapshot-only` matches it or its group (`settings` matches `settings-modules`).
         var name: String {
             switch self {
             case .section(let section): section.rawValue
+            case .caveats: "findings-caveats"
             case .emptyState: "empty"
             case .history: "history"
             case .settings(let tab): "settings-\(tab.rawValue)"
@@ -37,6 +40,9 @@ enum DebugSnapshots {
     /// the Liquid Glass sidebar of `NavigationSplitView` is composited outside the app and captures blank,
     /// so `ContentView` lays the sidebar out inline instead (see `ContentView.workspace`).
     static let isActive = SnapshotRequest(arguments: ProcessInfo.processInfo.arguments) != nil
+
+    /// The Caveat chip whose popover opens as soon as it appears, during the `caveats` shot.
+    @MainActor static var presentedCaveat: String?
 
     @MainActor
     static func runIfRequested(model: WorkspaceModel, openSettings: @escaping @MainActor () -> Void) async {
@@ -57,6 +63,10 @@ enum DebugSnapshots {
             for shot in Shot.all where request.includes(shot.name) {
                 let target = await prepare(shot, model: model, opened: opened, mainWindow: window, openSettings: openSettings)
                 try? await Task.sleep(for: .seconds(2))
+                if case .caveats = shot, let popover = NSApp.windows.first(where: { $0.isVisible && $0.className.contains("Popover") }) {
+                    capture(popover, to: dir.appendingPathComponent(request.fileName(for: "caveat-popover", appearance: appearance)))
+                }
+                presentedCaveat = nil
                 if let target {
                     capture(target, to: dir.appendingPathComponent(request.fileName(for: shot.name, appearance: appearance)))
                 } else {
@@ -90,6 +100,18 @@ enum DebugSnapshots {
             model.section = .findings
             mainWindow.makeKeyAndOrderFront(nil)
             return mainWindow
+        case .caveats:
+            settingsWindow?.close()
+            model.trace = opened.trace.map { trace in
+                var trace = trace
+                trace.banners = syntheticCaveats
+                return trace
+            }
+            model.openRecord = opened.record
+            model.section = .findings
+            presentedCaveat = "Unsymbolicated"
+            mainWindow.makeKeyAndOrderFront(nil)
+            return mainWindow
         case .emptyState:
             settingsWindow?.close()
             model.trace = nil
@@ -103,6 +125,15 @@ enum DebugSnapshots {
             return settingsWindow
         }
     }
+
+    /// One Caveat of every kind, worded as the analysis writes them.
+    private static let syntheticCaveats: [AnalysisBanner] = [
+        AnalysisBanner(kind: .unsymbolicated, message: "38% of app frames are unsymbolicated (HitchyCart). Attach a matching dSYM to see function names."),
+        AnalysisBanner(kind: .missingTrack, message: "No Time Profiler track: hangs are listed but without call stacks or CPU hotspots."),
+        AnalysisBanner(kind: .unsupportedTemplate, message: "This trace has no Time Profiler or Hangs data, which TraceLens v1 analyzes. The raw table of contents is shown instead."),
+        AnalysisBanner(kind: .info, message: "Not analyzed yet: SwiftUI."),
+        AnalysisBanner(kind: .info, message: "Recorded on a simulator: timings run on Mac hardware and Animation Hitches are unavailable. Confirm on a device before shipping."),
+    ]
 
     @MainActor
     private static var settingsWindow: NSWindow? {

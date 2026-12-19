@@ -144,7 +144,6 @@ struct DetailView: View {
             VStack(spacing: 0) {
                 ScopeBar(model: model, trace: trace)
                 Divider()
-                BannerStack(model: model, banners: trace.banners)
                 switch model.section {
                 case .findings: FindingsView(model: model, trace: trace)
                 case .callTree: CallTreeView(model: model, trace: trace)

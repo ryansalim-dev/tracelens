@@ -8,7 +8,7 @@ struct FindingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            FindingsOverviewBand(trace: trace)
+            FindingsOverviewBand(model: model, trace: trace)
             Divider()
             switch FindingsPresentation.content(for: trace) {
             case .rawTOC(let toc):
@@ -25,13 +25,14 @@ struct FindingsView: View {
 
 // MARK: - Overview band
 
-/// Verdict + metric tiles. Later slots: Caveat chips beside the Verdict (#20), timeline strip under the tiles (#21).
+/// Verdict with its Caveat chips, then metric tiles. Later slot: timeline strip under the tiles (#21).
 struct FindingsOverviewBand: View {
+    let model: WorkspaceModel
     let trace: AnalyzedTrace
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.m + 2) {
-            VerdictBlock(verdict: trace.verdict)
+            VerdictBlock(model: model, verdict: trace.verdict, caveats: CaveatChip.chips(for: trace.banners))
             HStack(alignment: .top, spacing: Spacing.m) {
                 ForEach(MetricTiles.tiles(for: trace)) { tile in
                     MetricTileView(tile: tile)
@@ -45,7 +46,9 @@ struct FindingsOverviewBand: View {
 }
 
 private struct VerdictBlock: View {
+    let model: WorkspaceModel
     let verdict: HealthVerdict
+    let caveats: [CaveatChip]
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -54,7 +57,8 @@ private struct VerdictBlock: View {
                 Text(verdict.level.displayName)
                     .font(Typography.display)
                     .foregroundStyle(verdict.level.color)
-                // Caveat chips slot (#20).
+                CaveatChipRow(model: model, chips: caveats)
+                    .padding(.leading, Spacing.s)
             }
             Text(verdict.summary)
                 .font(Typography.callout)
