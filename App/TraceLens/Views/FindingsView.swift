@@ -1,220 +1,256 @@
 import SwiftUI
 import TraceLensCore
 
+/// Findings triage split: an overview band (Verdict, metric tiles) above a ranked list beside the selected Finding.
 struct FindingsView: View {
     let model: WorkspaceModel
     let trace: AnalyzedTrace
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                VerdictHeader(verdict: trace.verdict, metrics: trace.metrics)
-                MetricCards(trace: trace)
-                if trace.capabilities.analyzedPillars.isEmpty {
-                    RawTOCView(toc: trace.rawTOC)
-                } else {
-                    FindingsList(model: model, trace: trace)
-                }
+        VStack(spacing: 0) {
+            FindingsOverviewBand(trace: trace)
+            Divider()
+            switch FindingsPresentation.content(for: trace) {
+            case .rawTOC(let toc):
+                ScrollView { RawTOCView(toc: toc).padding(Spacing.xl) }
+            case .noFindings:
+                NoFindingsView()
+            case .findings(let rows):
+                FindingsSplit(model: model, trace: trace, rows: rows)
             }
-            .padding(20)
-            .frame(maxWidth: 1100, alignment: .leading)
-            .frame(maxWidth: .infinity)
         }
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
-private struct VerdictHeader: View {
-    let verdict: HealthVerdict
-    let metrics: TraceMetrics
+// MARK: - Overview band
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                Text("VERDICT")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text(verdict.level.displayName.uppercased())
-                    .font(Typography.display)
-                    .foregroundStyle(verdict.level.color)
-            }
-            Text(verdict.summary)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-            if verdict.reasons.count > 1 {
-                HStack(spacing: 14) {
-                    ForEach(verdict.reasons, id: \.metric) { reason in
-                        Label(reason.metric, systemImage: "circle.fill")
-                            .labelStyle(ReasonLabelStyle(color: reason.level.color))
-                            .help(reason.message)
-                    }
-                }
-                .font(.caption)
-            }
-        }
-    }
-}
-
-private struct ReasonLabelStyle: LabelStyle {
-    let color: Color
-
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 4) {
-            configuration.icon.foregroundStyle(color).imageScale(.small)
-            configuration.title.foregroundStyle(.secondary)
-        }
-    }
-}
-
-private struct MetricCards: View {
+/// Verdict + metric tiles. Later slots: Caveat chips beside the Verdict (#20), timeline strip under the tiles (#21).
+struct FindingsOverviewBand: View {
     let trace: AnalyzedTrace
 
     var body: some View {
-        let m = trace.metrics
-        HStack(spacing: 12) {
-            MetricCard(title: "Main Thread", value: Formatting.percent(m.mainThreadCPUPercent),
-                       detail: "\(Formatting.ms(m.mainThreadSampledMs)) busy", available: trace.capabilities.hasTimeProfiler)
-            MetricCard(title: "Hangs", value: "\(m.hangCount)",
-                       detail: m.hangCount > 0 ? "worst \(Formatting.ms(m.worstHangMs)) · total \(Formatting.ms(m.totalHangMs))" : "none recorded",
-                       available: trace.capabilities.hasHangs)
-            MetricCard(title: "SwiftUI", value: "–", detail: trace.capabilities.hasSwiftUI ? "analyzed in M3" : "not recorded", available: false)
-            MetricCard(title: "Concurrency", value: "–", detail: trace.capabilities.hasSwiftConcurrency ? "analyzed in M3" : "not recorded", available: false)
+        VStack(alignment: .leading, spacing: Spacing.m + 2) {
+            VerdictBlock(verdict: trace.verdict)
+            HStack(alignment: .top, spacing: Spacing.m) {
+                ForEach(MetricTiles.tiles(for: trace)) { tile in
+                    MetricTileView(tile: tile)
+                }
+            }
+            // Timeline strip slot (#21).
+        }
+        .padding(Spacing.l + 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct VerdictBlock: View {
+    let verdict: HealthVerdict
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            HStack(spacing: Spacing.s + 2) {
+                Circle().fill(verdict.level.color).frame(width: 10, height: 10)
+                Text(verdict.level.displayName)
+                    .font(Typography.display)
+                    .foregroundStyle(verdict.level.color)
+                // Caveat chips slot (#20).
+            }
+            Text(verdict.summary)
+                .font(Typography.callout)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
-private struct MetricCard: View {
-    let title: String
-    let value: String
-    let detail: String
-    let available: Bool
+private struct MetricTileView: View {
+    let tile: MetricTile
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Text(available ? value : "–")
-                .font(Typography.metric)
-            Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            HStack(spacing: Spacing.s) {
+                Text(tile.title).font(Typography.sectionLabel).foregroundStyle(.secondary)
+                if tile.kind == .comingSoon {
+                    Spacer(minLength: 0)
+                    ComingSoonBadge()
+                }
+            }
+            if tile.kind == .comingSoon {
+                Text(tile.value)
+                    .font(Typography.callout.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .frame(minHeight: 31, alignment: .leading)
+            } else {
+                Text(tile.value).font(Typography.metric).foregroundStyle(tile.isAvailable ? .primary : .secondary)
+            }
+            Text(tile.detail).font(Typography.caption).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface(padding: Spacing.m + 2)
-        .opacity(available ? 1 : 0.6)
     }
 }
 
-private struct FindingsList: View {
+// MARK: - List and detail
+
+private struct FindingsSplit: View {
     let model: WorkspaceModel
     let trace: AnalyzedTrace
+    let rows: [FindingRow]
+    @FocusState private var listFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("IMPACT-RANKED FINDINGS")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            if trace.findings.isEmpty {
-                ContentUnavailableView("No findings above the noise floor", systemImage: "checkmark.seal",
-                                       description: Text("Nothing in this scope crossed TraceLens's thresholds."))
+        HStack(spacing: 0) {
+            List(rows, selection: selection) { row in
+                FindingRowView(row: row).tag(row.id)
             }
-            ForEach(Array(trace.findings.enumerated()), id: \.element.id) { index, finding in
-                FindingCard(model: model, trace: trace, finding: finding, rank: index + 1)
+            .listStyle(.inset)
+            .scrollContentBackground(.hidden)
+            .focused($listFocused)
+            .frame(width: 400)
+            Divider()
+            ScrollView {
+                if let finding {
+                    FindingDetail(model: model, trace: trace, finding: finding)
+                        .padding(Spacing.xl)
+                        .frame(maxWidth: 820, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
+        .onAppear { listFocused = true }
+    }
+
+    /// The stored selection, or the top Finding when nothing (or a Finding from another Result) is selected.
+    private var selectedID: String? {
+        if let id = model.selectedFindingID, rows.contains(where: { $0.id == id }) { return id }
+        return rows.first?.id
+    }
+
+    private var selection: Binding<String?> {
+        Binding(get: { selectedID }, set: { if let id = $0 { model.selectedFindingID = id } })
+    }
+
+    private var finding: RankedFinding? {
+        trace.findings.first { $0.id == selectedID }
     }
 }
 
-struct FindingCard: View {
+private struct FindingRowView: View {
+    let row: FindingRow
+
+    var body: some View {
+        HStack(spacing: Spacing.s + 2) {
+            Text("\(row.rank)")
+                .font(Typography.headline.monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .frame(width: 20, alignment: .trailing)
+            RoundedRectangle(cornerRadius: 2)
+                .fill(row.severity.color)
+                .frame(width: 4, height: 30)
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(row.title).font(Typography.body.weight(.medium)).lineLimit(1)
+                Text(row.subtitle).font(Typography.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+        .padding(.vertical, Spacing.xs)
+        .help(row.title)
+    }
+}
+
+private struct FindingDetail: View {
     let model: WorkspaceModel
     let trace: AnalyzedTrace
     let finding: RankedFinding
-    let rank: Int
-    @State private var showsStack = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("#\(rank)").font(.headline).foregroundStyle(.secondary).monospacedDigit()
-                SeverityTag(severity: finding.severity, pillar: finding.pillar)
-                Text(finding.title)
-                    .font(.headline)
-                    .textSelection(.enabled)
-                Spacer(minLength: 0)
-                Text(finding.ruleID).font(.caption.monospaced()).foregroundStyle(.tertiary)
+        VStack(alignment: .leading, spacing: Spacing.m + 2) {
+            HStack(spacing: Spacing.s) {
+                SeverityPill(severity: finding.severity)
+                Text(finding.pillar.displayName).font(Typography.caption).foregroundStyle(.secondary)
+                Spacer(minLength: Spacing.s)
+                Text(finding.ruleID).font(Typography.codeCaption).foregroundStyle(.tertiary).textSelection(.enabled)
             }
-            HStack(spacing: 6) {
-                Text(finding.impactSummary).monospacedDigit()
-                if let trigger = finding.triggerAppFrame {
-                    Text("·").foregroundStyle(.tertiary)
-                    Text(Formatting.shortSymbol(trigger.symbolName))
-                        .font(.callout.monospaced())
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-            }
-            .font(.callout)
-            .foregroundStyle(.secondary)
-
-            Text(finding.explanation)
-                .font(.callout)
+            Text(finding.title)
+                .font(Typography.title)
+                .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Fix direction: \(finding.recommendation)")
-                .font(.callout)
+            Text(finding.impactSummary)
+                .font(Typography.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if showsStack, let stack = finding.representativeStacks.first {
-                StackListView(frames: stack)
-                    .padding(.top, 4)
-            }
-
-            HStack(spacing: 8) {
+                .textSelection(.enabled)
+            HStack(spacing: Spacing.s) {
                 Button {
                     model.copyPrompt(for: finding)
                 } label: {
-                    Label("Copy Agent Prompt", systemImage: "doc.on.doc")
+                    Label("Copy Agent Prompt", systemImage: "sparkles")
                 }
-                .buttonStyle(.glassProminent)
-                Button(showsStack ? "Hide Stack" : "View Stack") { showsStack.toggle() }
-                    .disabled(finding.representativeStacks.isEmpty)
-                if let hang = linkedHang {
-                    Button("Scope Time") { Task { await model.scope(toHang: hang) } }
-                        .help("Re-analyze only the window around the linked hang")
-                }
-                if !finding.sourceSearchTerms.isEmpty {
-                    Spacer()
-                    Text(finding.sourceSearchTerms.prefix(4).joined(separator: "  "))
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
+                .buttonStyle(.primaryAction)
+                .help("Copy a prompt for a coding agent to fix this Finding")
+                if let hang = FindingsPresentation.scopeHang(for: finding, in: trace) {
+                    Button("Scope to Hang") { Task { await model.scope(toHang: hang) } }
+                        .buttonStyle(.bordered)
+                        .help("Re-analyze only the window around the linked Hang at \(Formatting.number(Double(hang.startNs) / 1e9, decimals: 2))s")
                 }
             }
-            .controlSize(.small)
-            .buttonStyle(.glass)
-        }
-        .padding(Spacing.l)
-        .cardSurface()
-        .overlay(alignment: .leading) {
-            UnevenRoundedRectangle(topLeadingRadius: Radius.card, bottomLeadingRadius: Radius.card)
-                .fill(finding.severity.color)
-                .frame(width: 4)
-        }
-    }
+            .padding(.vertical, Spacing.xs)
 
-    private var linkedHang: HangIncident? {
-        trace.hangs.filter { finding.linkedIncidentIDs.contains($0.id) }.max { $0.durationMs < $1.durationMs }
+            DetailSection(title: "What happened", text: finding.explanation)
+            DetailSection(title: "Fix direction", text: finding.recommendation)
+            if let stack = finding.representativeStacks.first {
+                VStack(alignment: .leading, spacing: Spacing.s) {
+                    Text("Stack").font(Typography.sectionLabel).foregroundStyle(.secondary)
+                    StackListView(frames: stack)
+                }
+            }
+        }
     }
 }
 
-struct SeverityTag: View {
-    let severity: IncidentSeverity
-    let pillar: AnalysisPillar
+private struct DetailSection: View {
+    let title: String
+    let text: String
 
     var body: some View {
-        Text("\(severity.displayName.uppercased()) · \(pillar.displayName)")
-            .font(.caption2.weight(.bold))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text(title).font(Typography.sectionLabel).foregroundStyle(.secondary)
+            Text(text)
+                .font(Typography.callout)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+struct SeverityPill: View {
+    let severity: IncidentSeverity
+
+    var body: some View {
+        Text(severity.displayName.uppercased())
+            .font(.system(size: 10, weight: .heavy))
+            .padding(.horizontal, Spacing.s - 2)
+            .padding(.vertical, Spacing.xxs)
             .background(severity.color.opacity(0.18), in: .capsule)
             .foregroundStyle(severity.color)
+    }
+}
+
+private struct NoFindingsView: View {
+    var body: some View {
+        VStack {
+            ContentUnavailableView {
+                Label("No Findings above the noise floor", systemImage: "checkmark.seal.fill")
+                    .foregroundStyle(SeverityTone.positive.color)
+            } description: {
+                Text("Nothing in this Scope crossed TraceLens's thresholds.")
+            }
+            .frame(maxWidth: 460)
+            .cardSurface(padding: Spacing.xl)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(Spacing.xl)
     }
 }
 
@@ -317,14 +353,24 @@ struct RawTOCView: View {
     let toc: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("RAW TABLE OF CONTENTS").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            Label("No analyzable Pillars in this trace", systemImage: "doc.text.magnifyingglass")
+                .font(Typography.headline)
+            Text("TraceLens found no Time Profiler or Hangs data. Here is what the trace contains.")
+                .font(Typography.callout)
+                .foregroundStyle(.secondary)
+            Text("RAW TABLE OF CONTENTS")
+                .font(Typography.sectionLabel)
+                .foregroundStyle(.secondary)
+                .padding(.top, Spacing.s)
             Text(toc)
-                .font(.caption.monospaced())
+                .font(Typography.codeCaption)
                 .textSelection(.enabled)
-                .padding(12)
+                .padding(Spacing.m)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.background.secondary, in: .rect(cornerRadius: Radius.inset))
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface(padding: Spacing.l)
     }
 }

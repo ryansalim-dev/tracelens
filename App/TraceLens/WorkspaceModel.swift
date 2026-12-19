@@ -66,6 +66,8 @@ final class WorkspaceModel {
 
     /// A hang or call-tree selection other views can react to.
     var selectedHangID: String?
+    /// The Finding shown in the Findings detail pane. Nil (or stale) falls back to the top-ranked Finding.
+    var selectedFindingID: String?
 
     let paths: StorePaths
     /// The Record bar's state; created once `self` is ready.
@@ -128,6 +130,7 @@ final class WorkspaceModel {
         openRecord = record
         selectedResultID = record?.resultID
         selectedHangID = nil
+        selectedFindingID = FindingsPresentation.initialSelection(for: digest)
         scopeRun = digest.scope.runNumber
         scopeProcess = digest.scope.processTitle
         scopeStartSeconds = digest.scope.timeStartNs.map { Self.seconds($0) } ?? ""
