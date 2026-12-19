@@ -12,7 +12,12 @@ public struct StorePaths: Sendable, Hashable {
 
     /// The default store, overridable with `TRACELENS_HOME` (used by tests and the CLI).
     public static var `default`: StorePaths {
-        if let override = ProcessInfo.processInfo.environment["TRACELENS_HOME"], !override.isEmpty {
+        resolved(environment: ProcessInfo.processInfo.environment)
+    }
+
+    /// The default store for the given environment: `TRACELENS_HOME` if set, else Application Support.
+    public static func resolved(environment: [String: String]) -> StorePaths {
+        if let override = environment["TRACELENS_HOME"], !override.isEmpty {
             return StorePaths(root: URL(fileURLWithPath: override, isDirectory: true))
         }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
