@@ -16,8 +16,7 @@ struct SettingsView: View {
                 PrivacySettings(model: model)
             }
             Tab("CLI & Agent Skill", systemImage: "terminal") {
-                ContentUnavailableView("Coming in Milestone 4", systemImage: "terminal",
-                                       description: Text("Install the tracelens CLI and the agent SKILL.md from here."))
+                CLISettings()
             }
         }
         .frame(width: 560, height: 420)
