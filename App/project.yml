@@ -10,7 +10,11 @@ targets:
   TraceLens:
     type: application
     platform: macOS
-    sources: [TraceLens]
+    sources:
+      - TraceLens
+      - path: ../Resources/skill
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: TraceLensCore
         product: TraceLensCore
