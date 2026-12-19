@@ -36,12 +36,15 @@ struct ScopeChipView: View {
 }
 
 /// Run, Process and time window for the open trace. Every change re-analyzes straight away
-/// (a time field commits on Return); there is no Apply button.
+/// (a time field commits on Return, on leaving it, or when the popover closes); there is no Apply button.
 struct ScopePopover: View {
     let model: WorkspaceModel
     let trace: AnalyzedTrace
     @State private var startText = ""
     @State private var endText = ""
+    @FocusState private var focusedField: TimeField?
+
+    private enum TimeField { case start, end }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
@@ -64,12 +67,13 @@ struct ScopePopover: View {
                 GridRow {
                     Text("Time")
                     HStack(spacing: Spacing.xs) {
-                        TextField("0", text: $startText).frame(width: 72).onSubmit(applyTimeWindow)
+                        TextField("0", text: $startText).frame(width: 72).focused($focusedField, equals: .start)
                         Text("–")
-                        TextField("end", text: $endText).frame(width: 72).onSubmit(applyTimeWindow)
+                        TextField("end", text: $endText).frame(width: 72).focused($focusedField, equals: .end)
                         Text("s").foregroundStyle(.secondary)
                     }
                     .textFieldStyle(.roundedBorder)
+                    .onSubmit(applyTimeWindow)
                 }
             }
             HStack {
@@ -77,7 +81,7 @@ struct ScopePopover: View {
                     ProgressView().controlSize(.small)
                     Text(model.progressMessage).font(Typography.caption).foregroundStyle(.secondary).lineLimit(1)
                 } else {
-                    Text("Seconds from the start of the trace. Press Return to re-analyze.")
+                    Text("Seconds from the start of the trace. Re-analyzes on Return or when you leave the field.")
                         .font(Typography.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: Spacing.s)
@@ -91,6 +95,11 @@ struct ScopePopover: View {
         .frame(width: 380)
         .onAppear(perform: syncFields)
         .onChange(of: trace.scope) { syncFields() }
+        // Tab or a click elsewhere commits the edit too; moving between the two fields waits for the second.
+        .onChange(of: focusedField) { old, new in
+            if old != nil, new == nil { applyTimeWindow() }
+        }
+        .onDisappear(perform: applyTimeWindow)
     }
 
     private var runBinding: Binding<Int> {

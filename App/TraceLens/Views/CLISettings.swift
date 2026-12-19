@@ -87,12 +87,11 @@ struct CLISettings: View {
             VStack(alignment: .leading, spacing: Spacing.s) {
                 HStack {
                     Spacer()
-                    Button("Check Again") { Task { await model.refresh() } }
                     Button(model.status?.cli == .notInstalled ? "Install" : "Re-install") {
                         model.install()
                     }
-                    .keyboardShortcut(.defaultAction)
                     .disabled(model.status == nil || model.status?.appIsTranslocated == true || model.isWorking)
+                    Button("Check Again") { Task { await model.refresh() } }
                 }
                 if let error = model.errorMessage {
                     Label(error, systemImage: "xmark.octagon.fill")

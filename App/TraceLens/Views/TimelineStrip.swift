@@ -4,7 +4,8 @@ import TraceLensCore
 /// Every Hang and Hitch on the trace's time axis, coloured by severity, Hangs taller than Hitches.
 /// Bars linked to the selected Finding are drawn at full strength and the rest dimmed.
 /// Positions come from `Timeline.fraction(atSeconds:)`; `Timeline.seconds(atFraction:)` maps a point back to a time.
-/// Dragging across the track draws a live selection and, on release, scopes to it; a click on a Hang still opens it.
+/// Dragging across the track draws a live selection and, on release, scopes to it; a click on a Hang opens it.
+/// Both come from one gesture (`Timeline.release`), so a drag that starts on a Hang bar never also opens it.
 struct TimelineStrip: View {
     let timeline: Timeline
     let highlighted: Set<TimelineEvent.ID>
@@ -63,17 +64,24 @@ struct TimelineStrip: View {
                 }
             }
             .contentShape(.rect)
-            // Minimum distance keeps a click a click, so the Hang bars' taps still open the Hang.
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 4)
+            .gesture(
+                DragGesture(minimumDistance: 0)
                     .onChanged { drag in
-                        guard geometry.size.width > 0 else { return }
-                        selection = timeline.selection(fromFraction: drag.startLocation.x / geometry.size.width,
-                                                       toFraction: drag.location.x / geometry.size.width)
+                        let width = geometry.size.width
+                        guard width > 0, Self.moved(drag) >= Timeline.clickTolerancePoints else { return }
+                        selection = timeline.selection(fromFraction: drag.startLocation.x / width,
+                                                       toFraction: drag.location.x / width)
                     }
-                    .onEnded { _ in
-                        if let window = selection?.window { scopeTo(window) }
+                    .onEnded { drag in
                         selection = nil
+                        let width = geometry.size.width
+                        guard width > 0 else { return }
+                        switch timeline.release(fromFraction: drag.startLocation.x / width, toFraction: drag.location.x / width,
+                                                movedPoints: Self.moved(drag), minimumBarFraction: Self.minBarWidth / width) {
+                        case .openHang(let hang): openHang(hang)
+                        case .scope(let window): scopeTo(window)
+                        case .nothing: break
+                        }
                     }
             )
         }
@@ -103,12 +111,16 @@ struct TimelineStrip: View {
             .onHover { inside in
                 if inside { hovered = event } else if hovered == event { hovered = nil }
             }
-            .onTapGesture { if let hang = event.hangToOpen { openHang(hang) } }
             .help(event.hoverText)
             .offset(x: x)
             .accessibilityElement()
             .accessibilityLabel(event.hoverText)
             .accessibilityAddTraits(event.hangToOpen != nil ? .isButton : [])
+            .accessibilityAction { if let hang = event.hangToOpen { openHang(hang) } }
+    }
+
+    private static func moved(_ drag: DragGesture.Value) -> Double {
+        hypot(drag.translation.width, drag.translation.height)
     }
 
     private func selectionOverlay(_ selection: TimelineSelection, width: CGFloat) -> some View {

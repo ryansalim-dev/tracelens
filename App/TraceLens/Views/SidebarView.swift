@@ -6,12 +6,13 @@ struct SidebarView: View {
     @State private var expandedParents: Set<String> = []
 
     var body: some View {
-        List(selection: sectionBinding) {
+        List(selection: listSelection) {
             Section("Workspace") {
                 ForEach(WorkspaceSection.allCases) { section in
                     SectionRow(section: section, badge: badge(for: section))
                         .tag(section)
                         .disabled(!section.isAvailable || model.trace == nil)
+                        .listRowBackground(snapshotSelectionBackground(for: section))
                 }
             }
             Section("Results History") {
@@ -68,6 +69,27 @@ struct SidebarView: View {
         where entry.children.contains(where: { $0.resultID == resultID }) {
             expandedParents.insert(entry.record.resultID)
         }
+    }
+
+    /// `--snapshot` captures the system's selected-row highlight as a solid black bar (it is drawn with
+    /// vibrancy that `cacheDisplay` can't render), so snapshot runs draw the selection themselves.
+    private var listSelection: Binding<WorkspaceSection?> {
+        #if DEBUG
+        if DebugSnapshots.isActive { return .constant(nil) }
+        #endif
+        return sectionBinding
+    }
+
+    /// The snapshot-only selected-row background; nil (the system's own) outside snapshot runs.
+    private func snapshotSelectionBackground(for section: WorkspaceSection) -> AnyView? {
+        #if DEBUG
+        if DebugSnapshots.isActive, model.trace != nil, section == model.section {
+            return AnyView(RoundedRectangle(cornerRadius: Radius.inset)
+                .fill(Color.secondary.opacity(0.2))
+                .padding(.horizontal, Spacing.s))
+        }
+        #endif
+        return nil
     }
 
     private var sectionBinding: Binding<WorkspaceSection?> {
