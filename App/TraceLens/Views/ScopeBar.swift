@@ -98,7 +98,7 @@ private struct BannerRow: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(tint.opacity(0.10), in: .rect(cornerRadius: 8))
+        .background(tint.opacity(0.10), in: .rect(cornerRadius: Radius.inset))
     }
 
     private var icon: String {

@@ -329,7 +329,7 @@ private struct SourceContext: View {
                         .textSelection(.enabled)
                         .padding(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.background.secondary, in: .rect(cornerRadius: 6))
+                        .background(.background.secondary, in: .rect(cornerRadius: Radius.inset))
                 }
             } else if !model.hasRepo {
                 Button("Link Local Repo for Source…") {

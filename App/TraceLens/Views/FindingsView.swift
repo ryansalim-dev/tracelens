@@ -34,7 +34,7 @@ private struct VerdictHeader: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Text(verdict.level.displayName.uppercased())
-                    .font(.title2.weight(.bold))
+                    .font(Typography.display)
                     .foregroundStyle(verdict.level.color)
             }
             Text(verdict.summary)
@@ -93,13 +93,11 @@ private struct MetricCard: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             Text(available ? value : "–")
-                .font(.system(.title, design: .rounded).weight(.semibold))
-                .monospacedDigit()
+                .font(Typography.metric)
             Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .glassEffect(in: .rect(cornerRadius: 14))
+        .cardSurface(padding: Spacing.m + 2)
         .opacity(available ? 1 : 0.6)
     }
 }
@@ -192,10 +190,10 @@ struct FindingCard: View {
             .controlSize(.small)
             .buttonStyle(.glass)
         }
-        .padding(16)
-        .background(.background.secondary, in: .rect(cornerRadius: 14))
+        .padding(Spacing.l)
+        .cardSurface()
         .overlay(alignment: .leading) {
-            UnevenRoundedRectangle(topLeadingRadius: 14, bottomLeadingRadius: 14)
+            UnevenRoundedRectangle(topLeadingRadius: Radius.card, bottomLeadingRadius: Radius.card)
                 .fill(finding.severity.color)
                 .frame(width: 4)
         }
@@ -232,7 +230,7 @@ struct StackListView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.tertiary, in: .rect(cornerRadius: 8))
+        .background(.background.tertiary, in: .rect(cornerRadius: Radius.inset))
     }
 
     private var rows: [StackRow] {
@@ -301,7 +299,7 @@ struct TierBadge: View {
             .font(.system(size: 9, weight: .bold))
             .frame(width: 28)
             .padding(.vertical, 1)
-            .background(tier.color.opacity(0.18), in: .rect(cornerRadius: 3))
+            .background(tier.color.opacity(0.18), in: .rect(cornerRadius: Radius.badge))
             .foregroundStyle(tier.color)
     }
 
@@ -326,7 +324,7 @@ struct RawTOCView: View {
                 .textSelection(.enabled)
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.background.secondary, in: .rect(cornerRadius: 8))
+                .background(.background.secondary, in: .rect(cornerRadius: Radius.inset))
         }
     }
 }

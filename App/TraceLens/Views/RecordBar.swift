@@ -186,7 +186,7 @@ private struct TargetDetails: View {
         .font(.callout)
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: .rect(cornerRadius: 8))
+        .background(.background.secondary, in: .rect(cornerRadius: Radius.inset))
     }
 
     private func detail(_ title: String, _ value: String) -> some View {

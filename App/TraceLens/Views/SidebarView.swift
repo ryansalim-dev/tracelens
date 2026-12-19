@@ -49,9 +49,15 @@ private struct SectionRow: View {
     let badge: Int?
 
     var body: some View {
-        Label(section.title, systemImage: section.systemImage)
-            .badge(badge ?? 0)
-            .help(section.isAvailable ? section.title : "\(section.title) arrives in a later milestone")
+        if section.isAvailable {
+            Label(section.title, systemImage: section.systemImage)
+                .badge(badge ?? 0)
+                .help(section.title)
+        } else {
+            Label(section.title, systemImage: section.systemImage)
+                .comingSoon()
+                .help("\(section.title) arrives in a later milestone")
+        }
     }
 }
 
@@ -105,37 +111,5 @@ struct VerdictDot: View {
             .fill(level.color)
             .frame(width: 9, height: 9)
             .accessibilityLabel(level.displayName)
-    }
-}
-
-extension HealthLevel {
-    var color: Color {
-        switch self {
-        case .healthy: .green
-        case .needsAttention: .orange
-        case .critical: .red
-        }
-    }
-}
-
-extension IncidentSeverity {
-    var color: Color {
-        switch self {
-        case .info: .secondary
-        case .warning: .yellow
-        case .severe: .orange
-        case .critical: .red
-        }
-    }
-}
-
-extension FrameTier {
-    var color: Color {
-        switch self {
-        case .app: .blue
-        case .thirdParty: .purple
-        case .system: .secondary
-        case .unsymbolicated: .gray
-        }
     }
 }

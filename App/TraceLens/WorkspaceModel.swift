@@ -49,6 +49,7 @@ final class WorkspaceModel {
     var trace: AnalyzedTrace?
     var openRecord: TraceResultRecord?
     var section: WorkspaceSection = .findings
+    var settingsTab: SettingsTab = .modules
 
     var isAnalyzing = false
     var progressMessage = ""

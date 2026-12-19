@@ -7,12 +7,7 @@ struct ContentView: View {
     @State private var isDropTargeted = false
 
     var body: some View {
-        NavigationSplitView {
-            SidebarView(model: model)
-                .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
-        } detail: {
-            DetailView(model: model)
-        }
+        workspace
         .toolbar { WorkspaceToolbar(model: model) }
         .navigationTitle(model.trace?.label ?? "TraceLens")
         .navigationSubtitle(model.trace.map { subtitle(for: $0) } ?? "")
@@ -21,7 +16,7 @@ struct ContentView: View {
         }
         .overlay {
             if isDropTargeted {
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: Radius.panel)
                     .strokeBorder(.tint, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
                     .padding(8)
                     .allowsHitTesting(false)
@@ -42,6 +37,34 @@ struct ContentView: View {
             Button("OK") { model.errorMessage = nil }
         } message: {
             Text(model.errorMessage ?? "")
+        }
+    }
+
+    @ViewBuilder private var workspace: some View {
+        #if DEBUG
+        if DebugSnapshots.isActive {
+            // `--snapshot` can't capture the glass sidebar column, so snapshots show the same sidebar inline.
+            HStack(spacing: 0) {
+                SidebarView(model: model)
+                    .frame(width: 250)
+                Divider()
+                DetailView(model: model)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else {
+            splitView
+        }
+        #else
+        splitView
+        #endif
+    }
+
+    private var splitView: some View {
+        NavigationSplitView {
+            SidebarView(model: model)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
+        } detail: {
+            DetailView(model: model)
         }
     }
 

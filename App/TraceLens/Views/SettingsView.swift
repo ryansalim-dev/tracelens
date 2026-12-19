@@ -1,21 +1,26 @@
 import SwiftUI
 import TraceLensCore
 
+/// The Settings tabs, in order. The open tab lives on `WorkspaceModel.settingsTab`.
+enum SettingsTab: String, CaseIterable, Hashable {
+    case modules, thresholds, privacy, cli
+}
+
 struct SettingsView: View {
     @Bindable var model: WorkspaceModel
 
     var body: some View {
-        TabView {
-            Tab("Modules", systemImage: "square.stack.3d.up") {
+        TabView(selection: $model.settingsTab) {
+            Tab("Modules", systemImage: "square.stack.3d.up", value: .modules) {
                 ModuleSettings(model: model)
             }
-            Tab("Thresholds", systemImage: "gauge.with.dots.needle.67percent") {
+            Tab("Thresholds", systemImage: "gauge.with.dots.needle.67percent", value: .thresholds) {
                 ThresholdSettings(model: model)
             }
-            Tab("Privacy & Cache", systemImage: "lock.shield") {
+            Tab("Privacy & Cache", systemImage: "lock.shield", value: .privacy) {
                 PrivacySettings(model: model)
             }
-            Tab("CLI & Agent Skill", systemImage: "terminal") {
+            Tab("CLI & Agent Skill", systemImage: "terminal", value: .cli) {
                 CLISettings()
             }
         }

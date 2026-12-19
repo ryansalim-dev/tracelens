@@ -9,18 +9,7 @@ struct TraceLensApp: App {
         Window("TraceLens", id: "workspace") {
             ContentView(model: model)
                 .frame(minWidth: 1000, minHeight: 640)
-                .task {
-                    await model.refreshResults()
-                    model.recorder.startWatching()
-                    // `TraceLens --import /path/to.trace` opens a trace on launch.
-                    let args = ProcessInfo.processInfo.arguments
-                    if let i = args.firstIndex(of: "--import"), i + 1 < args.count {
-                        await model.importTrace(URL(fileURLWithPath: args[i + 1]))
-                    }
-                    #if DEBUG
-                    await DebugSnapshots.runIfRequested(model: model)
-                    #endif
-                }
+                .modifier(LaunchTasks(model: model))
                 .onOpenURL { url in
                     guard url.pathExtension == "trace" else { return }
                     Task { await model.importTrace(url) }
@@ -44,6 +33,28 @@ struct TraceLensApp: App {
 
         Settings {
             SettingsView(model: model)
+        }
+    }
+}
+
+/// Work done once the workspace window appears: load history, open `--import <trace>`, then run the debug
+/// `--snapshot` mode. A modifier so it can reach `openSettings` for the Settings snapshots.
+private struct LaunchTasks: ViewModifier {
+    let model: WorkspaceModel
+    @Environment(\.openSettings) private var openSettings
+
+    func body(content: Content) -> some View {
+        content.task {
+            await model.refreshResults()
+            model.recorder.startWatching()
+            // `TraceLens --import /path/to.trace` opens a trace on launch.
+            let args = ProcessInfo.processInfo.arguments
+            if let i = args.firstIndex(of: "--import"), i + 1 < args.count {
+                await model.importTrace(URL(fileURLWithPath: args[i + 1]))
+            }
+            #if DEBUG
+            await DebugSnapshots.runIfRequested(model: model, openSettings: { openSettings() })
+            #endif
         }
     }
 }

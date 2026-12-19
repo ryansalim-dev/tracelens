@@ -1,41 +1,114 @@
 #if DEBUG
 import AppKit
 import SwiftUI
+import TraceLensCore
 
-/// `--snapshot <dir>` (debug builds): after launch, renders each available
-/// section of the main window to PNG, then quits. Used for UI checks without
-/// screen-recording permission.
+/// `--snapshot <dir>` (debug builds): after launch, puts the app through every shot below, writes each to
+/// `<dir>/<shot>-<light|dark>.png`, then quits. Used for UI checks without screen-recording permission.
+///
+///     TRACELENS_HOME=/tmp/tl TraceLens --import fixture.trace --snapshot /tmp/shots \
+///         [--snapshot-appearance light|dark|both] [--snapshot-only findings,settings]
+///
+/// To capture a new screen, add a `Shot` case, give it a name, and say how to reach it in `prepare`.
 enum DebugSnapshots {
+    enum Shot {
+        case section(WorkspaceSection)
+        case emptyState
+        case settings(SettingsTab)
+
+        /// Every shot, in capture order.
+        static let all: [Shot] = [.section(.findings), .section(.callTree), .section(.hangs), .emptyState]
+            + SettingsTab.allCases.map(Shot.settings)
+
+        /// The PNG name stem; `--snapshot-only` matches it or its group (`settings` matches `settings-modules`).
+        var name: String {
+            switch self {
+            case .section(let section): section.rawValue
+            case .emptyState: "empty"
+            case .settings(let tab): "settings-\(tab.rawValue)"
+            }
+        }
+    }
+
+    /// True for the whole run when launched with `--snapshot`, so views can work around capture limits:
+    /// the Liquid Glass sidebar of `NavigationSplitView` is composited outside the app and captures blank,
+    /// so `ContentView` lays the sidebar out inline instead (see `ContentView.workspace`).
+    static let isActive = SnapshotRequest(arguments: ProcessInfo.processInfo.arguments) != nil
+
     @MainActor
-    static func runIfRequested(model: WorkspaceModel) async {
-        let args = ProcessInfo.processInfo.arguments
-        guard let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count else { return }
-        let dir = URL(fileURLWithPath: args[i + 1], isDirectory: true)
+    static func runIfRequested(model: WorkspaceModel, openSettings: @escaping @MainActor () -> Void) async {
+        guard let request = SnapshotRequest(arguments: ProcessInfo.processInfo.arguments) else { return }
+        let dir = URL(fileURLWithPath: request.directory, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try? await Task.sleep(for: .seconds(1))
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else {
-            FileHandle.standardError.write(Data("snapshot: no window among \(NSApp.windows.map(\.title))\n".utf8))
+            fail("no window among \(NSApp.windows.map(\.title))")
             NSApp.terminate(nil)
             return
         }
         window.setFrame(NSRect(x: 80, y: 80, width: 1360, height: 860), display: true)
-        for section in [WorkspaceSection.findings, .callTree, .hangs] {
-            model.section = section
-            if section == .hangs { model.selectedHangID = model.trace?.hangs.first?.id }
-            try? await Task.sleep(for: .seconds(2))
-            capture(window, to: dir.appendingPathComponent("\(section.rawValue).png"))
+        let opened = (trace: model.trace, record: model.openRecord)
+
+        for appearance in request.appearances {
+            NSApp.appearance = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
+            for shot in Shot.all where request.includes(shot.name) {
+                let target = await prepare(shot, model: model, opened: opened, mainWindow: window, openSettings: openSettings)
+                try? await Task.sleep(for: .seconds(2))
+                if let target {
+                    capture(target, to: dir.appendingPathComponent(request.fileName(for: shot.name, appearance: appearance)))
+                } else {
+                    fail("\(shot.name): nothing to capture")
+                }
+            }
         }
         NSApp.terminate(nil)
     }
 
+    /// Puts the app in the state for `shot` and returns the window to capture.
+    @MainActor
+    private static func prepare(_ shot: Shot, model: WorkspaceModel, opened: (trace: AnalyzedTrace?, record: TraceResultRecord?),
+                                mainWindow: NSWindow, openSettings: () -> Void) async -> NSWindow? {
+        switch shot {
+        case .section(let section):
+            settingsWindow?.close()
+            model.trace = opened.trace
+            model.openRecord = opened.record
+            model.section = section
+            if section == .hangs { model.selectedHangID = model.trace?.hangs.first?.id }
+            mainWindow.makeKeyAndOrderFront(nil)
+            return mainWindow
+        case .emptyState:
+            settingsWindow?.close()
+            model.trace = nil
+            model.openRecord = nil
+            mainWindow.makeKeyAndOrderFront(nil)
+            return mainWindow
+        case .settings(let tab):
+            model.settingsTab = tab
+            openSettings()
+            try? await Task.sleep(for: .milliseconds(500))
+            return settingsWindow
+        }
+    }
+
+    @MainActor
+    private static var settingsWindow: NSWindow? {
+        NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.contains("Settings") == true }
+    }
+
+    /// Renders the whole window frame (titlebar and toolbar included) to PNG.
     @MainActor
     private static func capture(_ window: NSWindow, to url: URL) {
         guard let view = window.contentView?.superview ?? window.contentView,
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         do { try rep.representation(using: .png, properties: [:])?.write(to: url) } catch {
-            FileHandle.standardError.write(Data("snapshot: \(error)\n".utf8))
+            fail("\(error)")
         }
+    }
+
+    private static func fail(_ message: String) {
+        FileHandle.standardError.write(Data("snapshot: \(message)\n".utf8))
     }
 }
 #endif
